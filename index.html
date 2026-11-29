@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0c0d0e" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23101010'/%3E%3Ctext x='16' y='23' font-family='Arial' font-size='17' font-weight='900' text-anchor='middle' fill='%23e8bd62'%3ELC%3C/text%3E%3C/svg%3E" />
+    <title>Liberty City — Mobile</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene"></canvas>
+      <div class="grade"></div>
+      <div class="vignette"></div>
+      <div class="grain"></div>
+
+      <div id="loading">
+        <div class="load-mark">LC</div>
+        <div class="load-title">LIBERTY CITY</div>
+        <div class="load-sub">BROKER · ALGONQUIN · BOHAN</div>
+        <div class="load-bar"><i></i></div>
+      </div>
+
+      <header id="hud-top">
+        <div class="place">
+          <span id="district">HOVE BEACH</span>
+          <span id="borough">BROKER, LIBERTY CITY</span>
+        </div>
+        <div class="top-right">
+          <div id="stars" class="stars" aria-label="wanted level">
+            <i>★</i><i>★</i><i>★</i><i>★</i><i>★</i>
+          </div>
+          <div class="cash">$<span id="cash">0</span></div>
+          <div id="clock">18:42</div>
+        </div>
+      </header>
+
+      <div id="objective">
+        <div class="obj-kicker"><span id="mission-name">COUSIN, IT'S ROMAN</span><span id="obj-distance">42 M</span></div>
+        <div id="obj-text">Get in the yellow Sentinel.</div>
+      </div>
+
+      <div id="subtitle"><b id="speaker">ROMAN</b><span id="line"></span></div>
+      <div id="toast"></div>
+
+      <div id="reticle"><span></span><span></span><span></span><span></span><i></i></div>
+
+      <div id="prompt"><kbd>F</kbd><span>Enter vehicle</span></div>
+
+      <div id="bottom-left">
+        <div class="radar">
+          <canvas id="minimap" width="320" height="320"></canvas>
+          <div class="radar-ring"></div>
+          <div class="radar-n">N</div>
+          <div id="radar-zone">HOVE BEACH</div>
+        </div>
+        <div class="vitals">
+          <div class="vital-row"><span class="vital-label">HEALTH</span><div class="bar health"><i id="health-bar"></i></div></div>
+          <div class="vital-row"><span class="vital-label">ARMOR</span><div class="bar armor"><i id="armor-bar"></i></div></div>
+          <div class="vital-row"><span class="vital-label">STAMINA</span><div class="bar stamina"><i id="stamina-bar"></i></div></div>
+        </div>
+      </div>
+
+      <div id="weapon">
+        <div class="weapon-icon">⌐</div>
+        <div class="weapon-meta">
+          <span id="weapon-name">GLOCK 17</span>
+          <span id="ammo"><b>12</b> / 48</span>
+        </div>
+      </div>
+
+      <div id="hints">
+        <span><kbd>WASD</kbd> move</span>
+        <span><kbd>SHIFT</kbd> sprint</span>
+        <span><kbd>F</kbd> vehicle</span>
+        <span><kbd>RMB</kbd> aim</span>
+        <span><kbd>LMB</kbd> fire</span>
+        <span><kbd>SPACE</kbd> jump</span>
+      </div>
+
+      <div id="mobile-controls">
+        <div id="stick-zone">
+          <div id="stick-base"><div id="stick-knob"></div></div>
+        </div>
+        <div class="touch-buttons">
+          <button class="tbtn small" data-action="jump">JUMP</button>
+          <button class="tbtn small" data-action="enter">CAR</button>
+          <button class="tbtn action" data-action="attack">FIRE</button>
+          <button class="tbtn small alt" data-action="aim">AIM</button>
+          <button class="tbtn small alt" data-action="run">RUN</button>
+        </div>
+      </div>
+
+      <button id="sound-toggle" aria-label="Toggle sound">SOUND ON</button>
+      <div id="fps"></div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
