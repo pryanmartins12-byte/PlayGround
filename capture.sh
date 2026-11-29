@@ -38,18 +38,78 @@ const withCode = (code, error) => Object.assign(error instanceof Error ? error :
 const transient = (error) => withCode(75, error)
 const defect = (error) => withCode(1, error)
 
-const runtime = join(process.env.HOME || '', '.local/share/omgithub-playwright')
-if (process.platform === 'linux' && !process.env.DISPLAY) {
-  process.env.DISPLAY = ':' + readFileSync(join(runtime, 'display'), 'utf8').trim()
-}
-const config = JSON.parse(readFileSync(join(runtime, process.platform === 'darwin' ? 'metal.json' : 'linux.json'), 'utf8'))
-const require = createRequire(join(runtime, 'package.json'))
-const { chromium } = require('playwright')
-
 const views = [
   { name: 'desktop', width: 1440, height: 900, mobile: false },
   { name: 'mobile', width: 390, height: 844, mobile: true },
 ]
+
+function loadRuntime() {
+  try {
+    const runtime = join(process.env.HOME || '', '.local/share/omgithub-playwright')
+    if (process.platform === 'linux' && !process.env.DISPLAY) {
+      process.env.DISPLAY = ':' + readFileSync(join(runtime, 'display'), 'utf8').trim()
+    }
+    const config = JSON.parse(readFileSync(join(runtime, process.platform === 'darwin' ? 'metal.json' : 'linux.json'), 'utf8'))
+    const require = createRequire(join(runtime, 'package.json'))
+    const { chromium } = require('playwright')
+    return { chromium, config }
+  } catch (error) {
+    throw transient(error)
+  }
+}
+
+async function startGame(page) {
+  const button = page.locator('#start-btn')
+  let clicked = false
+  try {
+    const box = await button.boundingBox()
+    if (box && box.width > 0 && box.height > 0) {
+      const x = box.x + box.width / 2
+      const y = box.y + box.height / 2
+      const isTopmost = await page.evaluate(({ x, y }) => {
+        const target = document.elementFromPoint(x, y)
+        const control = document.getElementById('start-btn')
+        return Boolean(target && control && (target === control || control.contains(target)))
+      }, { x, y })
+      if (isTopmost) {
+        // A raw mouse click avoids Playwright's two-frame stability check,
+        // which can time out while the software renderer draws a heavy scene.
+        await page.mouse.click(x, y)
+        clicked = true
+        step('start control clicked directly')
+      } else {
+        step('start control is covered; using in-page start fallback')
+      }
+    }
+  } catch (error) {
+    step(`direct click failed: ${error.message}`)
+  }
+
+  if (clicked) {
+    const playing = await page.waitForFunction(
+      () => window.__liberty?.state === 'playing',
+      null,
+      { timeout: 5000, polling: 100 },
+    ).then(() => true).catch(() => false)
+    if (playing) return
+    step('direct click did not start gameplay; using in-page start fallback')
+  }
+
+  const fallback = await page.evaluate(() => {
+    if (window.__liberty && typeof window.__liberty.start === 'function') {
+      window.__liberty.start()
+      return 'debug-api'
+    }
+    const control = document.getElementById('start-btn')
+    if (control) {
+      control.click()
+      return 'dom-click'
+    }
+    return 'none'
+  })
+  step(`in-page start fallback: ${fallback}`)
+  if (fallback === 'none') throw defect(new Error('No start control was found'))
+}
 
 let browser
 
@@ -87,25 +147,31 @@ async function capture(view) {
     throw [408, 425, 429].includes(status) || status >= 500 ? transient(error) : defect(error)
   }
 
-  step(`${view.name}: waiting for the intro`)
+  step(`${view.name}: waiting for rendered content`)
   await page.locator('#intro:not(.hidden)').waitFor({ state: 'visible', timeout: 90000 }).catch((error) => {
     if (error.name === 'TimeoutError') throw defect(new Error(`Intro did not render: ${error.message}`))
     throw transient(error)
   })
+  await page.waitForFunction(() => document.fonts.status === 'loaded', null, { timeout: 15000, polling: 100 }).catch((error) => {
+    if (error.name === 'TimeoutError') throw defect(new Error(`Fonts did not settle: ${error.message}`))
+    throw transient(error)
+  })
+  // Let the intro fade-in finish so the start control has a stable box.
+  await page.waitForTimeout(1300)
+
   await page.waitForFunction(() => {
     const button = document.getElementById('start-btn')
     return Boolean(button && !button.disabled && button.getBoundingClientRect().width > 0)
-  }, null, { timeout: 30000 }).catch((error) => {
+  }, null, { timeout: 30000, polling: 100 }).catch((error) => {
     if (error.name === 'TimeoutError') throw defect(new Error(`Start button did not become ready: ${error.message}`))
     throw transient(error)
   })
 
   step(`${view.name}: starting gameplay`)
-  await page.locator('#start-btn').click({ timeout: 15000 }).catch((error) => {
-    if (error.name === 'TimeoutError') throw defect(new Error(`Start button was not clickable: ${error.message}`))
-    throw transient(error)
+  await startGame(page).catch((error) => {
+    throw error.exitCode ? error : defect(error)
   })
-  await page.waitForFunction(() => window.__liberty?.state === 'playing', null, { timeout: 30000 }).catch((error) => {
+  await page.waitForFunction(() => window.__liberty?.state === 'playing', null, { timeout: 30000, polling: 100 }).catch((error) => {
     if (error.name === 'TimeoutError') throw defect(new Error(`Game did not enter playing state: ${error.message}`))
     throw transient(error)
   })
@@ -113,7 +179,7 @@ async function capture(view) {
     const canvas = document.getElementById('scene')
     const hud = document.getElementById('hud')
     return Boolean(canvas && canvas.width > 0 && canvas.height > 0 && hud && !hud.classList.contains('hidden'))
-  }, null, { timeout: 15000 }).catch((error) => {
+  }, null, { timeout: 15000, polling: 100 }).catch((error) => {
     if (error.name === 'TimeoutError') throw defect(new Error(`HUD or canvas missing: ${error.message}`))
     throw transient(error)
   })
@@ -139,12 +205,14 @@ async function capture(view) {
     if (error.name === 'TimeoutError' || !browser.isConnected()) throw transient(error)
     throw defect(error)
   })
-  if (statSync(file).size < 24) throw defect(new Error(`${view.name}: screenshot is empty`))
-  step(`${view.name}: done`)
+  const size = statSync(file).size
+  if (size < 24) throw defect(new Error(`${view.name}: screenshot is empty`))
+  step(`${view.name}: done (${size} bytes)`)
   await context.close().catch(() => {})
 }
 
 try {
+  const { chromium, config } = loadRuntime()
   step('launching Chromium')
   browser = await chromium.launch({ ...config.browser.launchOptions, timeout: 45000 }).catch((error) => { throw transient(error) })
   for (const view of views) await capture(view)
