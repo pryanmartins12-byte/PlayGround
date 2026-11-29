@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#14150f">
+<title>INFINITY — War Ragdoll Sandbox</title>
+<link rel="stylesheet" href="styles.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="app">
+  <canvas id="scene"></canvas>
+  <div class="grade"></div>
+  <div class="vignette"></div>
+  <div class="grain"></div>
+
+  <div id="hud" class="hidden">
+    <header class="topbar">
+      <div class="mission">
+        <div class="mission-eyebrow"><span class="live-dot"></span> LIVE OPERATION</div>
+        <div class="mission-title">OPERATION <b>DUST STORM</b></div>
+        <div class="mission-sub">SECTOR 7 · AL-HADID VALLEY</div>
+      </div>
+      <div class="compass-wrap">
+        <div class="compass" id="compass">
+          <span>NW</span><span>N</span><span>NE</span><span>E</span><span>SE</span><span>S</span><span>SW</span><span>W</span>
+        </div>
+        <div class="compass-mark">▲</div>
+      </div>
+      <div class="stats">
+        <div class="stat"><span class="stat-k">HOSTILES</span><b id="enemyCount">0</b></div>
+        <div class="stat"><span class="stat-k">ELIMINATED</span><b id="killCount">0</b></div>
+        <div class="stat"><span class="stat-k">WAVE</span><b id="waveCount">1</b></div>
+      </div>
+    </header>
+
+    <div class="minimap-wrap">
+      <div class="mm-head"><span>TACTICAL</span><span id="mmCoords">000 / 000</span></div>
+      <canvas id="minimap" width="200" height="200"></canvas>
+      <div class="mm-foot"><span class="mm-you">YOU</span><span class="mm-enemy">HOSTILE</span><span class="mm-ally">FRIENDLY</span></div>
+    </div>
+
+    <div id="killfeed" class="killfeed"></div>
+
+    <div id="crosshair" class="crosshair">
+      <i class="ch-t"></i><i class="ch-r"></i><i class="ch-b"></i><i class="ch-l"></i>
+      <span class="ch-dot"></span>
+      <span class="hitmarker"></span>
+    </div>
+    <div id="scopeOverlay" class="scope-overlay">
+      <div class="scope-ring"></div>
+      <div class="scope-cross"></div>
+      <div class="scope-mil"></div>
+      <div class="scope-range">RANGE <b id="scopeRange">---</b> M</div>
+    </div>
+    <div id="damageVignette" class="damage-vignette"></div>
+    <div id="healVignette" class="heal-vignette"></div>
+
+    <div class="bottom-left">
+      <div class="callsign">
+        <div class="callsign-badge">1-1</div>
+        <div>
+          <div class="callsign-name">CPT. R. VANCE</div>
+          <div class="callsign-role" id="playerRole">COMMANDO · RIFLEMAN</div>
+        </div>
+      </div>
+      <div class="vitals">
+        <div class="vital-row"><span>HEALTH</span><div class="bar"><i id="healthBar"></i></div><b id="healthNum">100</b></div>
+        <div class="vital-row"><span>ARMOR</span><div class="bar armor"><i id="armorBar"></i></div><b id="armorNum">100</b></div>
+        <div class="vital-row stamina"><span>STAMINA</span><div class="bar stamina"><i id="staminaBar"></i></div><b id="staminaNum">100</b></div>
+      </div>
+      <div class="status-line"><span id="stance">STANDING</span><span id="speed">0 KM/H</span><span id="slowmoTag" class="off">SLO-MO OFF</span></div>
+    </div>
+
+    <div class="bottom-right">
+      <div id="vehicleHud" class="vehicle-hud hidden">
+        <div class="vh-title" id="vhTitle">M1 ABRAMS</div>
+        <div class="vh-row"><span>HULL</span><div class="bar"><i id="vhHull"></i></div></div>
+        <div class="vh-row"><span>TURRET</span><span id="vhTurret">0°</span><span>ELEV</span><span id="vhElev">0°</span></div>
+        <div class="vh-hint">E — EXIT · LMB — FIRE MAIN GUN · MOUSE — TRAVERSE</div>
+      </div>
+      <div class="weapon-card">
+        <div class="weapon-top"><span id="weaponClass">PRIMARY</span><span id="fireMode">AUTO</span></div>
+        <div class="weapon-name" id="weaponName">M4A1 CARBINE</div>
+        <div class="ammo"><b id="ammoNum">30</b><span id="ammoMax">/ 30</span><span class="reserve" id="ammoReserve">120</span></div>
+        <div class="ammo-pips" id="ammoPips"></div>
+        <div class="weapon-hint" id="weaponHint">LMB FIRE · RMB AIM · R RELOAD</div>
+      </div>
+      <div class="controls-mini">
+        <span><kbd>TAB</kbd> ARMORY</span><span><kbd>E</kbd> VEHICLE</span><span><kbd>F</kbd> FLY</span><span><kbd>G</kbd> RAGDOLL</span><span><kbd>Q</kbd> SLO-MO</span>
+      </div>
+    </div>
+
+    <div class="center-msg" id="centerMsg"></div>
+    <div id="toast" class="toast"></div>
+    <div class="reticle-hint" id="reticleHint">E — ENTER TANK</div>
+
+    <div id="armory" class="armory hidden">
+      <div class="armory-panel">
+        <div class="armory-head">
+          <div><div class="armory-eyebrow">FORWARD OPERATING BASE</div><h2>ARMORY &amp; MOTOR POOL</h2></div>
+          <button id="armoryClose" class="close-x" aria-label="Close armory">✕</button>
+        </div>
+        <p class="armory-intro">Deploy assets directly onto the battlefield. Units spawn 14 m ahead of your position.</p>
+        <div class="armory-grid" id="armoryGrid"></div>
+        <div class="armory-foot">
+          <span><kbd>TAB</kbd> CLOSE</span><span>ALL SYSTEMS NOMINAL</span><span id="assetCount">16 ASSET TYPES</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="deathScreen" class="death-screen hidden">
+      <div class="death-inner">
+        <div class="kia">KILLED IN ACTION</div>
+        <div class="death-sub">SECTOR 7 · AL-HADID VALLEY</div>
+        <button id="respawnBtn" class="btn-primary">REDEPLOY</button>
+        <div class="death-hint">You will return to the FOB with full kit.</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="startScreen" class="start-screen">
+    <div class="start-shade"></div>
+    <div class="start-content">
+      <div class="start-kicker"><span class="live-dot"></span> CLASSIFIED // TRAINING SIMULATION 07</div>
+      <h1 class="logo">INFINITY</h1>
+      <div class="logo-sub">WAR RAGDOLL <span>SANDBOX</span></div>
+      <p class="start-blurb">A live-fire military physics playground. Command soldiers, tanks, artillery and air support — then send the whole battlefield flying.</p>
+      <div class="start-actions">
+        <button id="startBtn" class="btn-primary">START</button>
+        <button id="audioBtn" class="btn-ghost">AUDIO: ON</button>
+      </div>
+      <div class="start-controls">
+        <div class="sc"><kbd>WASD</kbd><span>MOVE</span></div>
+        <div class="sc"><kbd>MOUSE</kbd><span>AIM / FIRE</span></div>
+        <div class="sc"><kbd>F</kbd><span>FLY</span></div>
+        <div class="sc"><kbd>TAB</kbd><span>ARMORY</span></div>
+        <div class="sc"><kbd>E</kbd><span>VEHICLES</span></div>
+        <div class="sc"><kbd>G</kbd><span>RAGDOLL</span></div>
+        <div class="sc"><kbd>Q</kbd><span>SLO-MO</span></div>
+        <div class="sc"><kbd>1 2 3 4</kbd><span>WEAPONS</span></div>
+      </div>
+      <div class="start-foot">
+        <span>16 DEPLOYABLE ASSETS</span><span>REAL-TIME RAGDOLL PHYSICS</span><span>SYNTHESIZED FIELD AUDIO</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="resumeScreen" class="resume-screen hidden">
+    <div class="resume-card">
+      <div class="resume-title">OPERATION PAUSED</div>
+      <div class="resume-sub">Click to re-engage mouse control</div>
+      <button id="resumeBtn" class="btn-primary">RESUME</button>
+      <div class="resume-hint">ESC releases the mouse · TAB opens the armory</div>
+    </div>
+  </div>
+
+  <div id="mobileControls" class="mobile-controls hidden">
+    <div id="stickZone" class="stick-zone"><div class="stick-base"><div id="stickKnob" class="stick-knob"></div></div></div>
+    <div class="touch-right">
+      <button id="tFire" class="tbtn fire">FIRE</button>
+      <button id="tAim" class="tbtn small">AIM</button>
+      <button id="tJump" class="tbtn small">JUMP</button>
+      <button id="tFly" class="tbtn small">FLY</button>
+      <button id="tSpawn" class="tbtn small">ARM</button>
+      <button id="tReload" class="tbtn small">RELOAD</button>
+    </div>
+    <div class="touch-look" id="lookZone"></div>
+  </div>
+
+  <div id="loading" class="loading"><div class="load-bar"><i></i></div><span>BUILDING BATTLESPACE</span></div>
+</div>
+<script type="module" src="./js/game.js"></script>
+</body>
+</html>
