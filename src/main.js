@@ -6,6 +6,7 @@ import {
   createTracer, createMuzzleFlash,
 } from './entities.js';
 import { AudioEngine } from './audio.js';
+import { createEnvironment } from './environment.js';
 import { makeGlowTexture } from './textures.js';
 import { clamp, damp, dampAngle, angleDelta, rand, randInt, pick, formatMoney, lerp } from './utils.js';
 
@@ -13,7 +14,10 @@ const $ = (id) => document.getElementById(id);
 const ui = {
   boot: $('boot'), bootBar: $('bootBar'), bootStatus: $('bootStatus'),
   hud: $('hud'), radar: $('radar'), locationName: $('locationName'),
-  money: $('money'), clock: $('clock'), wanted: $('wanted'),
+  money: $('money'), clock: $('clock'), dayName: $('dayName'), periodIcon: $('periodIcon'),
+  clockPill: $('clockPill'), weatherPill: $('weatherPill'), weatherIcon: $('weatherIcon'),
+  weatherTemp: $('weatherTemp'), weatherLabel: $('weatherLabel'), weatherFlash: $('weatherFlash'),
+  wanted: $('wanted'),
   healthBar: $('healthBar'), armorBar: $('armorBar'),
   missionPanel: $('missionPanel'), missionTitle: $('missionTitle'),
   missionDistance: $('missionDistance'), missionSub: $('missionSub'),
@@ -32,8 +36,10 @@ await document.fonts.ready;
 // ---------------------------------------------------------------------------
 // Renderer / scene
 // ---------------------------------------------------------------------------
+const IS_MOBILE = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 760;
+const PIXEL_CAP = IS_MOBILE ? 1.15 : 1.5;
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', alpha: false });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, PIXEL_CAP));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -50,6 +56,22 @@ const audio = new AudioEngine();
 const glowTexture = makeGlowTexture();
 
 const world = createWorld(scene, renderer, createCar);
+
+const env = createEnvironment(scene, world, renderer, {
+  audio,
+  onWeatherChange: (weather) => {
+    showToast(`WEATHER · ${weather.label}`, 'LOS SANTOS FORECAST', 2.2);
+    updateWeatherIcon(weather.icon);
+  },
+});
+
+if (IS_MOBILE) {
+  world.sun.shadow.mapSize.set(1024, 1024);
+  if (world.sun.shadow.map) {
+    world.sun.shadow.map.dispose();
+    world.sun.shadow.map = null;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Player
@@ -222,6 +244,21 @@ function nearestRoad(v) {
   return best;
 }
 
+const WEATHER_ICONS = {
+  sun: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="4.1" fill="currentColor" stroke="none"/><path d="M12 2.6v2.1M12 19.3v2.1M2.6 12h2.1M19.3 12h2.1M5.4 5.4l1.5 1.5M17.1 17.1l1.5 1.5M18.6 5.4l-1.5 1.5M6.9 17.1l-1.5 1.5"/></svg>`,
+  partly: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="3.3" fill="currentColor" stroke="none"/><path d="M8.5 1.9v1.7M2 8.5h1.7M3.9 3.9l1.2 1.2M13.1 3.9l-1.2 1.2"/><path d="M7.4 19.2h9.1a3.4 3.4 0 0 0 .2-6.8 4.7 4.7 0 0 0-9-1.1 3.9 3.9 0 0 0-.3 7.9Z" fill="#0b0d0f" stroke="currentColor"/></svg>`,
+  cloud: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M7.1 18.4h9.7a3.6 3.6 0 0 0 .2-7.2 5 5 0 0 0-9.5-1.2 4.1 4.1 0 0 0-.4 8.4Z" fill="currentColor" fill-opacity=".18"/></svg>`,
+  rain: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6.9 14.9h10a3.4 3.4 0 0 0 .2-6.8 4.8 4.8 0 0 0-9.1-1.1 3.9 3.9 0 0 0-.3 7.9Z" fill="currentColor" fill-opacity=".18"/><path class="accent" d="M8 17.5 7.2 20M12 17.5l-.8 2.5M16 17.5l-.8 2.5"/></svg>`,
+  storm: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.9 13.9h10a3.4 3.4 0 0 0 .2-6.8 4.8 4.8 0 0 0-9.1-1.1 3.9 3.9 0 0 0-.3 7.9Z" fill="currentColor" fill-opacity=".18"/><path class="bolt" d="m12.8 14.8-2.5 3.6h2.2l-1 3.1 3.4-4.4h-2.3l1.1-2.3Z" fill="currentColor" stroke="none"/></svg>`,
+  fog: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M7.2 13.6h9.5a3.2 3.2 0 0 0 .2-6.4 4.6 4.6 0 0 0-8.8-1 3.8 3.8 0 0 0-.9 7.4Z" fill="currentColor" fill-opacity=".16"/><path class="accent" d="M4 16.6h16M6.5 19.2h11M9 21.4h6"/></svg>`,
+  moon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M20.2 15.4A8.5 8.5 0 0 1 8.6 3.8a8.5 8.5 0 1 0 11.6 11.6Z" fill="currentColor" fill-opacity=".22"/><circle cx="17.2" cy="5.2" r=".9" fill="currentColor" stroke="none"/><circle cx="20.1" cy="9.1" r=".6" fill="currentColor" stroke="none"/></svg>`,
+  partlyNight: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M13.6 3.2a4.6 4.6 0 0 0 6.4 6.4 4.8 4.8 0 1 1-6.4-6.4Z" fill="currentColor" fill-opacity=".22"/><path d="M7.4 19.2h9.1a3.4 3.4 0 0 0 .2-6.8 4.7 4.7 0 0 0-9-1.1 3.9 3.9 0 0 0-.3 7.9Z" fill="#0b0d0f" stroke="currentColor"/></svg>`,
+};
+
+function updateWeatherIcon(kind) {
+  ui.weatherIcon.innerHTML = WEATHER_ICONS[kind] || WEATHER_ICONS.sun;
+}
+
 function showToast(title, sub = '', duration = 2.3) {
   ui.toast.innerHTML = `${title}${sub ? `<span class="sub">${sub}</span>` : ''}`;
   ui.toast.classList.add('show');
@@ -247,7 +284,7 @@ function addTrafficCar(override = null) {
   const road = override?.road ?? pick(CITY.roads);
   const dir = override?.dir || (Math.random() < 0.5 ? 1 : -1);
   const laneOffset = axis === 'x' ? (dir > 0 ? 3.6 : -3.6) : (dir < 0 ? 3.6 : -3.6);
-  const car = createCar({ type: override?.type || pick(trafficTypes), color: pick(trafficColors) });
+  const car = createCar({ type: override?.type || pick(trafficTypes), color: pick(trafficColors), lowDetail: true });
   let x, z, heading;
   if (axis === 'x') {
     x = override?.pos ?? rand(-225, 225);
@@ -270,14 +307,14 @@ function addTrafficCar(override = null) {
   traffic.push(t);
 }
 
-for (let i = 0; i < 15; i++) addTrafficCar();
+for (let i = 0; i < (IS_MOBILE ? 10 : 15); i++) addTrafficCar();
 // A little coastal traffic near the opening shot.
 addTrafficCar({ axis: 'z', road: -208, dir: 1, pos: -58 });
 addTrafficCar({ axis: 'z', road: -208, dir: -1, pos: 112 });
 addTrafficCar({ axis: 'x', road: 0, dir: 1, pos: -168 });
 addTrafficCar({ axis: 'z', road: -156, dir: 1, pos: 20 });
 
-const pedSet = createCharacterSet(18);
+const pedSet = createCharacterSet(IS_MOBILE ? 12 : 18);
 const pedPalettes = {
   jackets: [0x33404a, 0x8e3c34, 0x3f5b44, 0x9a8352, 0x242b3c, 0xb2b0a4, 0x5d3c56, 0x2f6a77, 0xd06c3b],
   pants: [0x26313c, 0x3a3a3a, 0x5c4b3a, 0x1c2732, 0x6a665c, 0x2f3846],
@@ -303,6 +340,7 @@ function addPedestrian(i) {
     scared: 0,
     health: 1,
     radius: 0.34,
+    phoneUser: Math.random() < 0.32,
   };
   group.position.y = 0.34;
   scene.add(group);
@@ -419,6 +457,11 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyE') toggleVehicle();
   if (e.code === 'KeyF') state.firing = true;
   if (e.code === 'KeyR') reload();
+  if (e.code === 'KeyT') {
+    env.skipTime(2);
+    showToast('TIME ADVANCED', env.getInfo().clock, 1.4);
+  }
+  if (e.code === 'KeyY') env.cycleWeather();
   if (e.code === 'Space' && state.mode === 'foot' && !state.dead) jump();
   if (e.code === 'KeyM') {
     audio.setMuted(!audio.muted);
@@ -521,6 +564,21 @@ ui.sound.addEventListener('click', () => {
   resumeAudio();
   audio.setMuted(!audio.muted);
   ui.sound.classList.toggle('muted', audio.muted);
+});
+
+ui.clockPill.addEventListener('click', (e) => {
+  e.preventDefault();
+  resumeAudio();
+  audio.click();
+  env.skipTime(2);
+  showToast('TIME ADVANCED', env.getInfo().clock, 1.4);
+});
+
+ui.weatherPill.addEventListener('click', (e) => {
+  e.preventDefault();
+  resumeAudio();
+  audio.click();
+  env.cycleWeather();
 });
 
 // ---------------------------------------------------------------------------
@@ -712,6 +770,7 @@ function fireWeapon() {
   dir.y = clamp(dir.y, -0.12, 0.22);
   dir.normalize();
   const ray = new THREE.Raycaster(origin, dir, 0.2, 120);
+  ray.camera = camera;
   const hits = ray.intersectObjects(scene.children, true);
   let hit = null;
   for (const h of hits) {
@@ -1185,6 +1244,9 @@ function updatePeds(dt) {
     }
     if (p.scared > 0) p.scared -= dt;
     p.u += p.dir * p.speed * (p.scared > 0 ? 2.5 : 1) * dt;
+    const parts = p.group.userData.parts;
+    if (parts.umbrella) parts.umbrella.visible = env.rain > 0.28 && p.scared <= 0;
+    if (parts.phone) parts.phone.visible = env.night > 0.55 && env.rain < 0.22 && p.phoneUser && p.scared <= 0;
     updatePedTransform(p, dt);
   }
 }
@@ -1305,7 +1367,7 @@ function updateEffects(dt) {
 
 function updateTimers(dt) {
   state.time += dt;
-  state.timeMinutes = (state.timeMinutes + dt * 0.12) % 1440;
+  state.timeMinutes = env.state.minutes;
   if (state.toastTimer > 0) {
     state.toastTimer -= dt;
     if (state.toastTimer <= 0) ui.toast.classList.remove('show');
@@ -1366,6 +1428,8 @@ let lastWanted = -1;
 let lastHealth = -1;
 let lastArmor = -1;
 let lastClock = '';
+let lastDay = '';
+let lastWeatherKey = '';
 let lastLocation = '';
 
 function updateHud() {
@@ -1392,11 +1456,28 @@ function updateHud() {
   if (hp !== lastHealth) { ui.healthBar.style.width = `${hp}%`; lastHealth = hp; }
   if (ar !== lastArmor) { ui.armorBar.style.width = `${ar}%`; lastArmor = ar; }
 
-  const mins = Math.floor(state.timeMinutes);
-  const hh = String(Math.floor(mins / 60) % 24).padStart(2, '0');
-  const mm = String(mins % 60).padStart(2, '0');
-  const clock = `${hh}:${mm}`;
-  if (clock !== lastClock) { ui.clock.textContent = clock; lastClock = clock; }
+  const info = env.getInfo();
+  if (info.clock !== lastClock) {
+    ui.clock.textContent = info.clock;
+    lastClock = info.clock;
+  }
+  if (info.dayName !== lastDay) {
+    ui.dayName.textContent = info.dayName;
+    lastDay = info.dayName;
+  }
+  const period = info.phase === 'night' ? '☾' : info.phase === 'dusk' ? '◐' : '☀';
+  if (ui.periodIcon.textContent !== period) ui.periodIcon.textContent = period;
+
+  const weatherKey = `${info.weatherId}|${info.temp}|${info.phase}`;
+  if (weatherKey !== lastWeatherKey) {
+    lastWeatherKey = weatherKey;
+    updateWeatherIcon(info.icon);
+    ui.weatherTemp.textContent = `${info.temp}°F`;
+    ui.weatherLabel.textContent = info.label;
+    ui.weatherPill.classList.toggle('night', info.night > 0.6);
+  }
+  const flash = clamp(info.flash, 0, 1);
+  ui.weatherFlash.style.opacity = flash > 0.01 ? (flash * 0.62).toFixed(3) : '0';
 
   const loc = locationFor(playerPosition().x, playerPosition().z);
   if (loc !== lastLocation) {
@@ -1598,7 +1679,7 @@ function resize() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   renderer.setSize(w, h);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, PIXEL_CAP));
 }
 window.addEventListener('resize', resize);
 
@@ -1615,7 +1696,7 @@ setTimeout(() => {
 setTimeout(() => {
   ui.boot.classList.add('done');
   ui.missionPanel.classList.remove('hidden');
-  showToast('VESPUCCI BEACH', 'LOS SANTOS · 18:42', 2.8);
+  showToast('VESPUCCI BEACH', `LOS SANTOS · ${env.getInfo().clock}`, 2.8);
 }, 1550);
 
 let lastTime = performance.now();
@@ -1639,6 +1720,12 @@ function frame(now) {
   updateEffects(dt);
   updateTimers(dt);
   updateCamera(dt);
+  env.update(dt, {
+    playerPos: playerPosition(),
+    playerCar: state.mode === 'drive' ? state.car : null,
+    cars: allVehicles(),
+    camera,
+  });
   world.update(dt, playerPosition());
   updateHud();
   drawRadar(dt);
@@ -1648,6 +1735,6 @@ function frame(now) {
 }
 
 // Exposed for debugging and for screenshot verification.
-window.__LS = { state, world, player, missionMarker, camera, scene, renderer, traffic, peds, cops, mission, setMissionStage };
+window.__LS = { state, world, player, cam, keys, joystick, updatePlayer, updateDriving, missionMarker, camera, scene, renderer, traffic, peds, cops, mission, setMissionStage, env };
 
 requestAnimationFrame(frame);

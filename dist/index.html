@@ -5,12 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#090b0d" />
     <title>Los Santos: Street Heat</title>
-    <script type="module" crossorigin src="./assets/index-CwfmcjUA.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-DmIApR4H.css">
+    <script type="module" crossorigin src="./assets/index-Vc5QJL-h.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-Monu1I6c.css">
   </head>
   <body>
     <div id="app">
       <div id="game"></div>
+      <div class="weather-flash" id="weatherFlash"></div>
 
       <div id="hud" class="hud">
         <div class="hud-top-left">
@@ -35,7 +36,14 @@
             <span class="star" data-star="5">★</span>
           </div>
           <div class="money"><span id="money">$12,480</span></div>
-          <div class="clock"><span id="clock">18:42</span><span class="clock-sep">·</span><span>WED</span></div>
+          <button class="clock" id="clockPill" title="Advance time two hours">
+            <span id="clock">18:42</span><span class="clock-sep">·</span><span id="dayName">WED</span>
+            <span class="period-icon" id="periodIcon">☀</span>
+          </button>
+          <button class="weather-pill" id="weatherPill" title="Cycle weather">
+            <span class="weather-icon" id="weatherIcon"></span>
+            <span class="weather-copy"><b id="weatherTemp">79°F</b><i id="weatherLabel">CLEAR</i></span>
+          </button>
           <div class="vitals">
             <div class="vital-row">
               <span class="vital-icon health-icon">+</span>
@@ -91,6 +99,8 @@
             <span><kbd>E</kbd> VEHICLE</span>
             <span><kbd>F</kbd> FIRE</span>
             <span><kbd>DRAG</kbd> LOOK</span>
+            <span><kbd>T</kbd> TIME</span>
+            <span><kbd>Y</kbd> WEATHER</span>
           </div>
         </div>
 

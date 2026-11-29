@@ -47,6 +47,41 @@ export class AudioEngine {
     hum.connect(hg).connect(this.master);
     hum.start();
 
+    // Rain hiss bed.
+    const rainBuffer = this.ctx.createBuffer(1, this.ctx.sampleRate * 2, this.ctx.sampleRate);
+    const rainData = rainBuffer.getChannelData(0);
+    for (let i = 0; i < rainData.length; i++) rainData[i] = (Math.random() * 2 - 1) * 0.55;
+    const rainSrc = this.ctx.createBufferSource();
+    rainSrc.buffer = rainBuffer;
+    rainSrc.loop = true;
+    const rainHp = this.ctx.createBiquadFilter();
+    rainHp.type = 'highpass';
+    rainHp.frequency.value = 850;
+    this.rainGain = this.ctx.createGain();
+    this.rainGain.gain.value = 0;
+    rainSrc.connect(rainHp).connect(this.rainGain).connect(this.master);
+    rainSrc.start();
+
+    // Wind bed, driven by the weather system.
+    const windBuffer = this.ctx.createBuffer(1, this.ctx.sampleRate * 3, this.ctx.sampleRate);
+    const windData = windBuffer.getChannelData(0);
+    let w = 0;
+    for (let i = 0; i < windData.length; i++) {
+      const white = Math.random() * 2 - 1;
+      w = w * 0.994 + white * 0.006;
+      windData[i] = w * 4.2;
+    }
+    const windSrc = this.ctx.createBufferSource();
+    windSrc.buffer = windBuffer;
+    windSrc.loop = true;
+    const windLp = this.ctx.createBiquadFilter();
+    windLp.type = 'lowpass';
+    windLp.frequency.value = 420;
+    this.windGain = this.ctx.createGain();
+    this.windGain.gain.value = 0;
+    windSrc.connect(windLp).connect(this.windGain).connect(this.master);
+    windSrc.start();
+
     // Engine
     this.engineOsc = this.ctx.createOscillator();
     this.engineOsc.type = 'sawtooth';
@@ -103,6 +138,53 @@ export class AudioEngine {
       const f = Math.floor(this.sirenPhase / 0.6) % 2 === 0 ? 700 : 940;
       this.sirenOsc.frequency.setTargetAtTime(f, now, 0.02);
     }
+  }
+
+  setRain(intensity = 0) {
+    if (!this.ready || !this.rainGain) return;
+    const target = this.muted ? 0 : Math.min(0.14, intensity * 0.13);
+    this.rainGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.6);
+  }
+
+  setWind(wind = 0) {
+    if (!this.ready || !this.windGain) return;
+    const target = this.muted ? 0 : Math.min(0.05, 0.004 + wind * 0.014);
+    this.windGain.gain.setTargetAtTime(target, this.ctx.currentTime, 1.2);
+  }
+
+  thunder() {
+    if (!this.ready || this.muted) return;
+    const t = this.ctx.currentTime;
+    const len = 1.8;
+    const buffer = this.ctx.createBuffer(1, this.ctx.sampleRate * len, this.ctx.sampleRate);
+    const d = buffer.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < d.length; i++) {
+      const white = Math.random() * 2 - 1;
+      last = last * 0.985 + white * 0.015;
+      const env = Math.exp(-i / (this.ctx.sampleRate * 0.55));
+      d[i] = last * env * 2.8;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 220;
+    const g = this.ctx.createGain();
+    g.gain.value = 0.7;
+    src.connect(lp).connect(g).connect(this.master);
+    src.start(t + 0.08);
+
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(58, t + 0.08);
+    osc.frequency.exponentialRampToValueAtTime(26, t + 1.3);
+    const og = this.ctx.createGain();
+    og.gain.setValueAtTime(0.22, t + 0.08);
+    og.gain.exponentialRampToValueAtTime(0.001, t + 1.5);
+    osc.connect(og).connect(this.master);
+    osc.start(t + 0.08);
+    osc.stop(t + 1.6);
   }
 
   gunshot() {

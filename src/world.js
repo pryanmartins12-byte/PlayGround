@@ -8,7 +8,7 @@ import {
   makeCloudTexture, makeGlowTexture,
 } from './textures.js';
 import {
-  createPalmGeometry, createTreeGeometry, createCone,
+  createPalmGeometry, createTreeGeometry, createTree, createCone,
 } from './entities.js';
 import { makeCanvas, canvasTexture, rand, randInt, pick, clamp, mulberry32 } from './utils.js';
 
@@ -352,7 +352,7 @@ function makeBuildContext() {
     details.push(geo);
   };
   return {
-    batches, details, trees,
+    batches, details, trees, windowSpots: [],
     addBuildingGeo(material, geo) {
       if (!batches.has(material)) batches.set(material, []);
       batches.get(material).push(geo);
@@ -386,6 +386,35 @@ function addBuilding(group, obstacles, cx, cz, opts, build) {
   build.box(w + 0.3, 0.6, d + 0.3, cx, h + 0.6, cz, trim);
 
   const rnd = mulberry32(seed * 31 + 7);
+
+  // Scatter lit window quads across the four facades. They are collected into a
+  // single instanced mesh so the whole skyline costs one draw call at night.
+  const winRnd = mulberry32(seed * 977 + 41);
+  const facades = [
+    { span: w, x: cx, z: cz + d / 2 + 0.08, ry: 0, axis: 'x' },
+    { span: w, x: cx, z: cz - d / 2 - 0.08, ry: Math.PI, axis: 'x' },
+    { span: d, x: cx + w / 2 + 0.08, z: cz, ry: Math.PI / 2, axis: 'z' },
+    { span: d, x: cx - w / 2 - 0.08, z: cz, ry: -Math.PI / 2, axis: 'z' },
+  ];
+  const litChance = downtown ? 0.34 : 0.24;
+  for (const face of facades) {
+    const cols = Math.max(1, Math.floor((face.span - 2) / 2.5));
+    const rows = Math.max(1, Math.floor((h - 3.4) / 3.1));
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (winRnd() > litChance) continue;
+        const off = (c - (cols - 1) / 2) * 2.35 + (winRnd() - 0.5) * 0.2;
+        build.windowSpots.push({
+          x: face.axis === 'x' ? cx + off : face.x,
+          y: 2.7 + r * 3.05 + winRnd() * 0.15,
+          z: face.axis === 'x' ? face.z : cz + off,
+          ry: face.ry,
+          warm: 0.72 + winRnd() * 0.28,
+        });
+      }
+    }
+  }
+
   const clutterCount = downtown || h > 25 ? 3 : 1;
   for (let i = 0; i < clutterCount; i++) {
     const uw = 1.2 + rnd() * 3.5;
@@ -552,9 +581,10 @@ function addStreetlights(group) {
   const poleMesh = new THREE.InstancedMesh(poleGeo, poleMat, spots.length);
   const headGeo = new THREE.BoxGeometry(0.55, 0.16, 0.3);
   headGeo.translate(1.55, 6.58, 0);
-  const headMat = new THREE.MeshStandardMaterial({ color: 0x2b3032, emissive: 0xffdf9a, emissiveIntensity: 1.2 });
+  const headMat = new THREE.MeshStandardMaterial({ color: 0x2b3032, emissive: 0xffdf9a, emissiveIntensity: 0.18, toneMapped: false });
   const headMesh = new THREE.InstancedMesh(headGeo, headMat, spots.length);
   const dummy = new THREE.Object3D();
+  const lampPositions = [];
   spots.forEach(([x, z, ry], i) => {
     dummy.position.set(x, 0.32, z);
     dummy.rotation.set(0, ry, 0);
@@ -562,11 +592,36 @@ function addStreetlights(group) {
     dummy.updateMatrix();
     poleMesh.setMatrixAt(i, dummy.matrix);
     headMesh.setMatrixAt(i, dummy.matrix);
+    lampPositions.push(
+      x + Math.cos(ry) * 1.55,
+      0.32 + 6.58,
+      z - Math.sin(ry) * 1.55,
+    );
   });
   poleMesh.castShadow = true;
   poleMesh.instanceMatrix.needsUpdate = true;
   headMesh.instanceMatrix.needsUpdate = true;
   group.add(poleMesh, headMesh);
+
+  // Additive lamp halos, visible only after dusk.
+  const lampGeo = new THREE.BufferGeometry();
+  lampGeo.setAttribute('position', new THREE.Float32BufferAttribute(lampPositions, 3));
+  const lampMat = new THREE.PointsMaterial({
+    map: makeGlowTexture(),
+    color: 0xffc978,
+    size: 6.2,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    sizeAttenuation: true,
+    toneMapped: false,
+  });
+  const lampPoints = new THREE.Points(lampGeo, lampMat);
+  lampPoints.frustumCulled = false;
+  group.add(lampPoints);
+
+  return { headMat, lampMat, lampPoints, lampPositions };
 }
 
 function addTreeInstances(group, trees) {
@@ -769,6 +824,7 @@ export function createWorld(scene, renderer, createCar) {
   const parkBlocks = new Set(['-78,78', '78,78', '26,-78', '-130,-26']);
   const parkingBlocks = new Set(['-78,-78', '130,130', '-182,130', '78,-26']);
   const billboardText = ['STREET HEAT', 'LOS SANTOS', 'VINEWOOD', 'OCEAN DRIVE', 'NIGHTLIFE', 'GOOD VIBES'];
+  const build = makeBuildContext();
 
   for (let i = 0; i < CITY.blocks.length; i++) {
     for (let j = 0; j < CITY.blocks.length; j++) {
@@ -785,7 +841,7 @@ export function createWorld(scene, renderer, createCar) {
       group.add(curb);
 
       if (parkBlocks.has(key)) {
-        addPark(group, obstacles, cx, cz);
+        addPark(group, obstacles, cx, cz, build);
         continue;
       }
       if (parkingBlocks.has(key)) {
@@ -807,7 +863,7 @@ export function createWorld(scene, renderer, createCar) {
             variant: beachfront ? (rnd() > 0.5 ? 'coral' : 'stucco') : pick(['modern', 'brick', 'stucco', 'office', 'teal']),
             seed: i * 19 + j * 7 + side,
             downtown,
-          });
+          }, build);
         }
       } else {
         const w = (downtown ? 27 : 25) + rnd() * 4;
@@ -825,9 +881,9 @@ export function createWorld(scene, renderer, createCar) {
           downtown,
           billboard: useBillboard ? pick(billboardText) : null,
           name: pick(['OCEAN DRIVE', 'LOS SANTOS', 'DEL PERRO', 'VESPUCCI']),
-        });
+        }, build);
         if (downtown && h > 55) {
-          const top = new THREE.Mesh(new THREE.BoxGeometry(w * 0.66, 10, d * 0.66), makeBuildingMaterials(variant, i * 41 + j * 13 + 3, Math.round(h / 3.2))[0]);
+          const top = new THREE.Mesh(new THREE.BoxGeometry(w * 0.66, 10, d * 0.66), makeBuildingMaterial(variant, i * 41 + j * 13 + 3, Math.round(h / 3.2)));
           top.position.set(cx, h + 5.3, cz);
           top.castShadow = true;
           group.add(top);
@@ -837,6 +893,52 @@ export function createWorld(scene, renderer, createCar) {
         }
       }
     }
+  }
+
+  // Flush batched building shells, trim/clutter details and park trees.
+  for (const [material, geos] of build.batches) {
+    if (!geos.length) continue;
+    const merged = BufferGeometryUtils.mergeGeometries(geos, false);
+    const mesh = new THREE.Mesh(merged, material);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  if (build.details.length) {
+    const merged = BufferGeometryUtils.mergeGeometries(build.details, false);
+    const detailMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.08 });
+    const detailMesh = new THREE.Mesh(merged, detailMat);
+    detailMesh.castShadow = true;
+    detailMesh.receiveShadow = true;
+    group.add(detailMesh);
+  }
+  if (build.trees.length) addTreeInstances(group, build.trees);
+
+  // Lit windows: one instanced mesh for every building facade in the city.
+  let windowLights = null;
+  if (build.windowSpots.length) {
+    const winGeo = new THREE.PlaneGeometry(0.62, 0.4);
+    const winMat = new THREE.MeshBasicMaterial({
+      color: 0xffd9a0,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    windowLights = new THREE.InstancedMesh(winGeo, winMat, build.windowSpots.length);
+    const dummy = new THREE.Object3D();
+    build.windowSpots.forEach((spot, i) => {
+      dummy.position.set(spot.x, spot.y, spot.z);
+      dummy.rotation.set(0, spot.ry, 0);
+      dummy.scale.set(spot.warm, 1, 1);
+      dummy.updateMatrix();
+      windowLights.setMatrixAt(i, dummy.matrix);
+    });
+    windowLights.instanceMatrix.needsUpdate = true;
+    windowLights.frustumCulled = false;
+    group.add(windowLights);
   }
 
   // Beachfront hotel marquee near the opening view.
@@ -881,7 +983,7 @@ export function createWorld(scene, renderer, createCar) {
 
   // Palms, trees, lights
   addPalmInstances(group);
-  addStreetlights(group);
+  const streetlights = addStreetlights(group);
   for (const [x, z] of [[-140, 82], [-126, 96], [92, 90], [70, 68], [18, -90], [-68, -92], [132, 62]]) {
     const tree = createTree(randInt(0, 1));
     tree.position.set(x, 0.33, z);
@@ -964,11 +1066,24 @@ export function createWorld(scene, renderer, createCar) {
     beach,
     ocean,
     sky,
+    skyUniforms,
     sun,
     sunDir,
+    sunSprite,
+    hemi,
+    ambient,
+    fill,
+    fog: scene.fog,
     clouds,
+    cloudMat: clouds.children[0]?.material || null,
+    roadMatNS,
+    roadMatEW,
+    ground,
+    windowLights,
+    streetlights,
     pier,
     time: 0,
+    wind: 1,
   };
 
   state.update = (dt, playerPos) => {
@@ -977,7 +1092,7 @@ export function createWorld(scene, renderer, createCar) {
     ocean.userData.uniforms.uSunDir.value.copy(sunDir);
     pier.wheel.rotation.z += dt * 0.06;
     for (const cloud of clouds.children) {
-      cloud.position.x += cloud.userData.speed * dt;
+      cloud.position.x += cloud.userData.speed * state.wind * dt;
       if (cloud.position.x > 560) cloud.position.x = -560;
     }
     // Keep the shadow volume around the player.

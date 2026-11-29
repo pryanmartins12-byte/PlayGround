@@ -9,6 +9,7 @@
   <body>
     <div id="app">
       <div id="game"></div>
+      <div class="weather-flash" id="weatherFlash"></div>
 
       <div id="hud" class="hud">
         <div class="hud-top-left">
@@ -33,7 +34,14 @@
             <span class="star" data-star="5">★</span>
           </div>
           <div class="money"><span id="money">$12,480</span></div>
-          <div class="clock"><span id="clock">18:42</span><span class="clock-sep">·</span><span>WED</span></div>
+          <button class="clock" id="clockPill" title="Advance time two hours">
+            <span id="clock">18:42</span><span class="clock-sep">·</span><span id="dayName">WED</span>
+            <span class="period-icon" id="periodIcon">☀</span>
+          </button>
+          <button class="weather-pill" id="weatherPill" title="Cycle weather">
+            <span class="weather-icon" id="weatherIcon"></span>
+            <span class="weather-copy"><b id="weatherTemp">79°F</b><i id="weatherLabel">CLEAR</i></span>
+          </button>
           <div class="vitals">
             <div class="vital-row">
               <span class="vital-icon health-icon">+</span>
@@ -89,6 +97,8 @@
             <span><kbd>E</kbd> VEHICLE</span>
             <span><kbd>F</kbd> FIRE</span>
             <span><kbd>DRAG</kbd> LOOK</span>
+            <span><kbd>T</kbd> TIME</span>
+            <span><kbd>Y</kbd> WEATHER</span>
           </div>
         </div>
 

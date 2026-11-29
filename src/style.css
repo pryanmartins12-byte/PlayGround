@@ -166,12 +166,68 @@ html, body {
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45), 0 0 16px rgba(86, 220, 95, 0.15);
 }
 .clock {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
   margin-top: 3px;
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
   font: 700 10px/1 var(--font-ui);
   letter-spacing: 0.14em;
   color: rgba(255, 255, 255, 0.74);
 }
+.clock:hover { color: #fff; }
 .clock-sep { margin: 0 5px; color: var(--yellow); }
+.period-icon {
+  margin-left: 6px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--yellow);
+  filter: drop-shadow(0 0 5px rgba(245, 200, 75, 0.55));
+}
+
+.weather-pill {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 7px;
+  padding: 4px 9px 4px 6px;
+  background: rgba(7, 9, 11, 0.52);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-left: 2px solid rgba(245, 200, 75, 0.8);
+  border-radius: 2px;
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+.weather-pill:hover { background: rgba(245, 200, 75, 0.15); border-color: rgba(245, 200, 75, 0.55); }
+.weather-icon { width: 25px; height: 25px; display: grid; place-items: center; color: #ffd25a; }
+.weather-icon svg { width: 24px; height: 24px; display: block; overflow: visible; }
+.weather-icon .accent { color: #8fd4ff; }
+.weather-icon .bolt { color: #ffe27a; }
+.weather-copy { display: flex; flex-direction: column; gap: 1px; }
+.weather-copy b { font: 400 15px/0.9 var(--font-display); letter-spacing: 0.04em; }
+.weather-copy i {
+  font: 800 7px/1 var(--font-ui);
+  letter-spacing: 0.12em;
+  color: rgba(255, 255, 255, 0.55);
+  font-style: normal;
+  white-space: nowrap;
+}
+
+.weather-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background: #dceaff;
+  opacity: 0;
+  mix-blend-mode: screen;
+}
 .vitals { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; width: 132px; }
 .vital-row { display: flex; align-items: center; gap: 5px; }
 .vital-icon {
@@ -514,6 +570,11 @@ html, body {
   .radar-shell { width: 136px; height: 136px; }
   .location-name { font-size: 18px; }
   .money { font-size: 32px; }
+  .weather-pill { padding: 3px 7px 3px 5px; gap: 5px; }
+  .weather-icon { width: 21px; height: 21px; }
+  .weather-icon svg { width: 20px; height: 20px; }
+  .weather-copy b { font-size: 13px; }
+  .weather-copy i { font-size: 6px; }
   .mission-panel { min-width: 270px; max-width: 330px; padding: 8px 12px; top: 10px; }
   #missionTitle { font-size: 17px; }
   .mission-sub { display: none; }
@@ -617,6 +678,12 @@ html, body {
   .location-line { display: none; }
   .hud-top-right { top: 10px; right: 14px; }
   .money { font-size: 28px; }
+  .weather-pill { margin-top: 4px; padding: 2px 6px 2px 4px; gap: 4px; }
+  .weather-icon { width: 18px; height: 18px; }
+  .weather-icon svg { width: 17px; height: 17px; }
+  .weather-copy b { font-size: 12px; }
+  .weather-copy i { display: none; }
+  .period-icon { margin-left: 4px; font-size: 9px; }
   .mission-panel { top: 8px; min-width: 250px; }
   .bottom-left { bottom: 10px; left: 12px; }
   .weapon-card { width: 116px; }

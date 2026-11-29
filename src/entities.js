@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
+import { makeGlowTexture } from './textures.js';
 import { pick, rand, randInt } from './utils.js';
+
+const CAR_GLOW_TEXTURE = makeGlowTexture();
 
 const MAT = {
   tire: new THREE.MeshStandardMaterial({ color: 0x121314, roughness: 0.9 }),
@@ -27,6 +30,8 @@ const MAT = {
     new THREE.MeshStandardMaterial({ color: 0x0c0c0c, roughness: 0.9 }),
   ],
 };
+
+const WHEEL_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0.35 });
 
 const BODY_MATS = new Map();
 function bodyMaterial(color) {
@@ -125,21 +130,51 @@ function profileGeometry(points, width, bevel = 0.07) {
 }
 
 function makeWheel(radius, width) {
-  const g = new THREE.Group();
+  // Tire, rim and hub are merged into one vertex-coloured mesh. A car keeps four
+  // independently spinning wheels, but each wheel is now a single draw call.
   const tireGeo = new THREE.CylinderGeometry(radius, radius, width, 18, 1);
   tireGeo.rotateZ(Math.PI / 2);
-  const tire = new THREE.Mesh(tireGeo, MAT.tire);
-  tire.castShadow = true;
-  g.add(tire);
+  colorize(tireGeo, 0x121314);
   const rimGeo = new THREE.CylinderGeometry(radius * 0.6, radius * 0.6, width + 0.02, 12, 1);
   rimGeo.rotateZ(Math.PI / 2);
-  const rim = new THREE.Mesh(rimGeo, MAT.rim);
-  g.add(rim);
+  colorize(rimGeo, 0xaeb1b2);
   const hubGeo = new THREE.CylinderGeometry(radius * 0.2, radius * 0.2, width + 0.04, 8);
   hubGeo.rotateZ(Math.PI / 2);
-  const hub = new THREE.Mesh(hubGeo, MAT.black);
-  g.add(hub);
-  return g;
+  colorize(hubGeo, 0x17191b);
+  const merged = BufferGeometryUtils.mergeGeometries(
+    [tireGeo, rimGeo, hubGeo].map((g) => (g.index ? g.toNonIndexed() : g)),
+    false
+  );
+  const wheel = new THREE.Mesh(merged, WHEEL_MAT);
+  wheel.castShadow = true;
+  wheel.userData.noMerge = true;
+  return wheel;
+}
+
+function mergeCarStatics(group) {
+  const buckets = new Map();
+  for (const child of group.children) {
+    if (!child.isMesh || child.isSprite) continue;
+    if (child.userData.noMerge) continue;
+    const mat = child.material;
+    if (!mat || Array.isArray(mat) || mat.transparent) continue;
+    if (!buckets.has(mat)) buckets.set(mat, []);
+    child.updateMatrix();
+    const geo = child.geometry.index ? child.geometry.toNonIndexed() : child.geometry.clone();
+    geo.applyMatrix4(child.matrix);
+    buckets.get(mat).push({ mesh: child, geo });
+  }
+  for (const [mat, entries] of buckets) {
+    if (entries.length < 2) continue;
+    const merged = BufferGeometryUtils.mergeGeometries(entries.map((e) => e.geo), false);
+    if (!merged) continue;
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.userData.noMerge = true;
+    group.add(mesh);
+    for (const e of entries) group.remove(e.mesh);
+  }
 }
 
 export function createCar({ type = 'sedan', color = 0x2f6a8c, police = false, lowDetail = false } = {}) {
@@ -182,6 +217,7 @@ export function createCar({ type = 'sedan', color = 0x2f6a8c, police = false, lo
       axleGeo.rotateZ(Math.PI / 2);
       const axle = new THREE.Mesh(axleGeo, MAT.tire);
       axle.position.set(0, wheelGeoY, z);
+      axle.userData.noMerge = true;
       group.add(axle);
       wheels.push(axle);
     }
@@ -243,8 +279,10 @@ export function createCar({ type = 'sedan', color = 0x2f6a8c, police = false, lo
     group.add(bar);
     const red = new THREE.Mesh(new RoundedBoxGeometry(0.38, 0.1, 0.22, 2, 0.03), MAT.policeRed);
     red.position.set(-0.3, spec.cabin[1][1] + 0.15, -0.05);
+    red.userData.noMerge = true;
     const blue = new THREE.Mesh(new RoundedBoxGeometry(0.38, 0.1, 0.22, 2, 0.03), MAT.policeBlue);
     blue.position.set(0.3, spec.cabin[1][1] + 0.15, -0.05);
+    blue.userData.noMerge = true;
     group.add(red, blue);
     group.userData.lightRed = red;
     group.userData.lightBlue = blue;
@@ -272,6 +310,37 @@ export function createCar({ type = 'sedan', color = 0x2f6a8c, police = false, lo
   shadow.position.y = 0.015;
   group.add(shadow);
 
+  // Night-time light bloom. Opacity is driven by environment.js so the whole
+  // fleet shares one small state update instead of dozens of real spotlights.
+  const headMat = new THREE.SpriteMaterial({
+    map: CAR_GLOW_TEXTURE,
+    color: 0xfff1c4,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+  });
+  const headGlow = new THREE.Sprite(headMat);
+  headGlow.scale.set(2.3, 1.55, 1);
+  headGlow.position.set(0, 0.5 + spec.stance, -spec.length / 2 - 0.12);
+  group.add(headGlow);
+  const tailMat = new THREE.SpriteMaterial({
+    map: CAR_GLOW_TEXTURE,
+    color: 0xff3826,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+  });
+  const tailGlow = new THREE.Sprite(tailMat);
+  tailGlow.scale.set(1.55, 1.05, 1);
+  tailGlow.position.set(0, 0.5 + spec.stance, spec.length / 2 + 0.1);
+  group.add(tailGlow);
+
+  mergeCarStatics(group);
+
   group.userData = {
     ...group.userData,
     type,
@@ -281,6 +350,7 @@ export function createCar({ type = 'sedan', color = 0x2f6a8c, police = false, lo
     isCar: true,
     speed: 0,
     heading: 0,
+    glow: { headMat, tailMat, headGlow, tailGlow },
   };
   return group;
 }
@@ -339,7 +409,42 @@ export function createCharacter({ jacket = 0x2b3238, pants = 0x263341, skin = 0,
     root.add(leftArm, rightArm);
     const gun = new THREE.Group();
     gun.visible = false;
-    root.userData = { isCharacter: true, parts: { torso, head, leftLeg, rightLeg, leftArm, rightArm, gun, hair: hairMesh } };
+
+    // Rain umbrella, hidden until the weather turns.
+    const umbrella = new THREE.Group();
+    const umbPole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.018, 0.018, 0.95, 5),
+      new THREE.MeshStandardMaterial({ color: 0x24282b, roughness: 0.7 })
+    );
+    umbPole.position.y = 0.48;
+    const umbCanopy = new THREE.Mesh(
+      new THREE.ConeGeometry(0.62, 0.3, 12, 1, true),
+      new THREE.MeshStandardMaterial({ color: pick([0x2f4d63, 0x8e3c34, 0x3f5b44, 0x242b3c, 0x9a8352]), roughness: 0.72, side: THREE.DoubleSide })
+    );
+    umbCanopy.position.y = 0.95;
+    umbrella.add(umbPole, umbCanopy);
+    umbrella.position.set(0.28, 1.55, 0.04);
+    umbrella.visible = false;
+    root.add(umbrella);
+
+    // Glowing phone for a few night-time pedestrians.
+    const phone = new THREE.Group();
+    const phoneBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.085, 0.15, 0.022),
+      new THREE.MeshStandardMaterial({ color: 0x111417, roughness: 0.45, metalness: 0.4 })
+    );
+    const phoneScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.068, 0.12),
+      new THREE.MeshBasicMaterial({ color: 0xbfe6ff, toneMapped: false })
+    );
+    phoneScreen.position.z = 0.013;
+    phone.add(phoneBody, phoneScreen);
+    phone.position.set(0, -0.62, 0.1);
+    phone.rotation.x = -0.55;
+    phone.visible = false;
+    rightArm.add(phone);
+
+    root.userData = { isCharacter: true, parts: { torso, head, leftLeg, rightLeg, leftArm, rightArm, gun, hair: hairMesh, umbrella, phone } };
     return root;
   }
 
@@ -583,7 +688,7 @@ export function createTreeGeometry(variant = 0) {
     crown.translate(x, y, z);
     geos.push(colorize(crown, leaf));
   }
-  const merged = BufferGeometryUtils.mergeGeometries(geos, false);
+  const merged = BufferGeometryUtils.mergeGeometries(geos.map((g) => (g.index ? g.toNonIndexed() : g)), false);
   merged.computeVertexNormals();
   treeGeometries[variant] = merged;
   return merged;
