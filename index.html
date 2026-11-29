@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0a0d11">
+<title>LIBERTY CITY — A GTA IV Tribute</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%23070b0f'/%3E%3Ctext x='32' y='45' font-family='Arial Black,Arial' font-size='34' font-weight='900' text-anchor='middle' fill='%23e9c45a'%3EIV%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="game">
+  <canvas id="scene"></canvas>
+  <div id="vignette"></div>
+  <div id="grain"></div>
+
+  <!-- ============ HUD ============ -->
+  <div id="hud" class="hidden">
+    <div id="district">
+      <div class="district-line"></div>
+      <h1 id="district-name">HOVE BEACH</h1>
+      <p id="district-sub">BROKER · LIBERTY CITY</p>
+    </div>
+
+    <div id="topright">
+      <div id="money">$0</div>
+      <div id="stars" aria-label="wanted level">
+        <span>★</span><span>★</span><span>★</span><span>★</span><span>★</span>
+      </div>
+      <div id="top-actions">
+        <button id="btn-map" class="icon-btn" title="Open map (M)" aria-label="Open map">▣</button>
+        <button id="btn-pause" class="icon-btn" title="Pause (P)" aria-label="Pause">❚❚</button>
+        <button id="btn-music-hud" class="icon-btn" title="Toggle music" aria-label="Toggle music">♪</button>
+      </div>
+    </div>
+
+    <div id="mission-chip" class="hidden">
+      <div class="chip-dot"></div>
+      <div class="chip-text">
+        <span id="mission-label">DELIVERY MARKER</span>
+        <span id="mission-dist">0 M</span>
+      </div>
+    </div>
+
+    <div id="minimap-wrap">
+      <canvas id="minimap" width="380" height="380"></canvas>
+      <div id="radio" class="hidden">
+        <span class="radio-kicker">RADIO</span>
+        <span id="radio-name">LIBERTY ROCK 97.8</span>
+      </div>
+    </div>
+
+    <div id="speedo" class="hidden">
+      <span id="speed">0</span><span class="unit">MPH</span>
+    </div>
+
+    <div id="prompt" class="hidden"></div>
+
+    <div id="banner" class="hidden"></div>
+    <div id="toast" class="hidden"></div>
+
+    <div id="controls-hint">
+      <span><b>WASD</b> MOVE</span>
+      <span><b>SHIFT</b> SPRINT</span>
+      <span><b>E</b> VEHICLE</span>
+      <span><b>SPACE</b> BRAKE / JUMP</span>
+      <span><b>DRAG</b> LOOK</span>
+      <span><b>M</b> MAP</span>
+    </div>
+
+    <div id="weather">
+      <span class="sun">☀</span>
+      <span>24°C · SUNNY</span>
+      <span id="clock">14:22</span>
+    </div>
+  </div>
+
+  <!-- ============ MOBILE ============ -->
+  <div id="mobile-controls" class="hidden">
+    <div id="joystick"><div id="stick-knob"></div></div>
+    <div id="actions">
+      <button id="btn-horn" class="mbtn small">HORN</button>
+      <button id="btn-run" class="mbtn">RUN</button>
+      <button id="btn-brake" class="mbtn">BRAKE</button>
+      <button id="btn-car" class="mbtn big">CAR</button>
+    </div>
+  </div>
+
+  <!-- ============ INTRO ============ -->
+  <div id="intro" class="hidden">
+    <div class="bar top"></div>
+    <div class="bar bottom"></div>
+    <div class="intro-left">
+      <div class="kicker"><span class="rule"></span> A GRAND THEFT AUTO TRIBUTE</div>
+      <h1 class="title">LIBERTY<br><span>CITY</span></h1>
+      <div class="tagline">THE CITY THAT NEVER SLEEPS</div>
+      <div class="start-row">
+        <button id="start-btn" aria-label="Start game">ENTER LIBERTY CITY</button>
+        <div class="start-meta">
+          <span>HOVE BEACH · BROKER</span>
+          <span>24°C · SUNNY</span>
+        </div>
+      </div>
+      <div class="intro-hint">WASD / LEFT STICK TO MOVE · DRAG TO LOOK · E / CAR BUTTON TO STEAL A CAR</div>
+    </div>
+    <div class="intro-right">
+      <div class="badge">
+        <div class="badge-top">LIBERTY CITY</div>
+        <div class="badge-main">IV</div>
+        <div class="badge-bottom">OPEN WORLD</div>
+      </div>
+      <div class="now-playing">
+        <span class="np-kicker">NOW PLAYING</span>
+        <span class="np-title">LIBERTY THEME</span>
+        <span class="np-sub">LIBERTY ROCK 97.8</span>
+        <div class="eq"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+    </div>
+    <div class="intro-foot">
+      <span>BROKER · BOHAN · DUKES · ALGONQUIN · BOABO</span>
+      <span class="foot-dot"></span>
+      <span>FAN-MADE · NOT AFFILIATED WITH ROCKSTAR GAMES</span>
+    </div>
+  </div>
+
+  <!-- ============ LOADING ============ -->
+  <div id="loading">
+    <div class="load-inner">
+      <div class="load-kicker">LIBERTY CITY</div>
+      <div class="load-title">LOADING</div>
+      <div class="load-track"><div id="load-fill"></div></div>
+      <div id="load-status">BUILDING BROKER…</div>
+    </div>
+  </div>
+
+  <!-- ============ MAP / PAUSE ============ -->
+  <div id="map-overlay" class="hidden">
+    <div class="map-head">
+      <h2>LIBERTY CITY</h2>
+      <span>BROKER ISLAND · 1:1 SCALE</span>
+    </div>
+    <canvas id="bigmap" width="1400" height="1400"></canvas>
+    <div class="map-foot">
+      <span class="legend"><i class="lg-y"></i> MARKER</span>
+      <span class="legend"><i class="lg-g"></i> CASH</span>
+      <span class="legend"><i class="lg-w"></i> YOU</span>
+      <button id="btn-map-close" class="map-close">CLOSE</button>
+    </div>
+  </div>
+
+  <div id="pause" class="hidden">
+    <div class="pause-box">
+      <div class="kicker">PAUSED</div>
+      <h2>LIBERTY CITY</h2>
+      <p>THE CITY WILL WAIT.</p>
+      <button id="resume-btn" aria-label="Start game">RESUME</button>
+      <div class="pause-tip">M — MAP · R — RETURN TO HOVE BEACH</div>
+    </div>
+  </div>
+
+  <div id="flash"></div>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
