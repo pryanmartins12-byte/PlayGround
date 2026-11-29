@@ -100,20 +100,44 @@ const typeClass = (t) => {
   return 'planet';
 };
 
-let walk = new THREE.Vector3(0, 0, 0);
-let heading = 0;
-sorted.forEach((data, i) => {
-  data.visualR = 0.62 * Math.pow(data.radius / 715, 0.22);
-  if (i > 0) {
-    const prev = sorted[i - 1];
-    const step = (prev.visualR + data.visualR) * 2.5 + 34;
-    heading += 0.17 + 0.03 * Math.sin(i * 0.8);
-    walk = walk.clone().add(new THREE.Vector3(Math.cos(heading) * step, 0, Math.sin(heading) * step));
+// Two layouts share the same ordered lane: the default logarithmic compression,
+// and a "true scale" mode that is linear for worlds and exoplanets above a small
+// visibility floor. Stars above 90 Earth radii are gently compressed so giants
+// stay ordered but playable.
+const TRUE_MIN_R = 0.3;
+const TRUE_SOFT_R = 90;
+const TRUE_STAR_GAIN = 20;
+let scaleMode = 'log';
+
+function visualRadius(data, mode) {
+  if (mode === 'true') {
+    const ratio = data.radius / EARTH_RADIUS;
+    if (ratio <= TRUE_SOFT_R) return Math.max(ratio, TRUE_MIN_R);
+    return TRUE_SOFT_R + Math.log10(ratio / TRUE_SOFT_R) * TRUE_STAR_GAIN;
   }
-  walk.y = Math.sin(i * 0.55) * 9;
-  data.pos = walk.clone();
-  data.index = i;
-});
+  return 0.62 * Math.pow(data.radius / 715, 0.22);
+}
+
+function layoutFor(mode) {
+  let walk = new THREE.Vector3(0, 0, 0);
+  let heading = 0;
+  const spread = mode === 'true' ? 1.2 : 2.5;
+  sorted.forEach((data, i) => {
+    const r = visualRadius(data, mode);
+    if (i > 0) {
+      const prevR = visualRadius(sorted[i - 1], mode);
+      const step = (prevR + r) * spread + 34;
+      heading += 0.17 + 0.03 * Math.sin(i * 0.8);
+      walk = walk.clone().add(new THREE.Vector3(Math.cos(heading) * step, 0, Math.sin(heading) * step));
+    }
+    walk.y = Math.sin(i * 0.55) * 9;
+    if (!data.layouts) data.layouts = {};
+    data.layouts[mode] = { pos: walk.clone(), r };
+    data.index = i;
+  });
+}
+layoutFor('log');
+layoutFor('true');
 
 const glowCache = new Map();
 function getGlow(color) {
@@ -125,17 +149,22 @@ const ringTex = ringTexture();
 const diskUniforms = [];
 
 sorted.forEach((data, i) => {
-  const r = data.visualR;
+  const layout = data.layouts[scaleMode];
+  const baseR = layout.r;
+  const detailR = Math.max(data.layouts.log.r, data.layouts.true.r);
+  // Geometry is built at unit radius; the group scale carries the real render size.
+  const r = 1;
   const group = new THREE.Group();
-  group.position.copy(data.pos);
+  group.position.copy(layout.pos);
 
   const isStar = data.style === 'star' || data.style === 'quasi';
   const isHole = data.style === 'blackhole';
+  const glows = [];
   let mesh;
 
   if (isHole) {
     mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(r, 40, 28),
+      new THREE.SphereGeometry(r, detailR > 6 ? 56 : 40, detailR > 6 ? 40 : 28),
       new THREE.MeshBasicMaterial({ color: 0x000000 })
     );
     group.add(mesh);
@@ -171,7 +200,7 @@ sorted.forEach((data, i) => {
     group.add(disk);
 
     const photon = new THREE.Mesh(
-      new THREE.TorusGeometry(r * 1.04, Math.max(0.06, r * 0.018), 8, 128),
+      new THREE.TorusGeometry(r * 1.04, Math.max(0.06 / baseR, 0.018), 8, 128),
       new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false })
     );
     photon.rotation.x = -Math.PI / 2 + 0.42;
@@ -182,10 +211,11 @@ sorted.forEach((data, i) => {
       map: getGlow(data.color), transparent: true, depthWrite: false,
       blending: THREE.AdditiveBlending, opacity: 0.5
     }));
-    halo.scale.setScalar(r * 4.6);
+    halo.scale.setScalar(Math.min(4.6, 300 / baseR));
+    glows.push({ sprite: halo, factor: 4.6, max: 300 });
     group.add(halo);
   } else {
-    const geo = new THREE.SphereGeometry(r, r > 6 ? 56 : 40, r > 6 ? 40 : 28);
+    const geo = new THREE.SphereGeometry(r, detailR > 6 ? 56 : 40, detailR > 6 ? 40 : 28);
     const map = bodyTexture(data);
     const mat = isStar
       ? new THREE.MeshBasicMaterial({ map })
@@ -223,7 +253,8 @@ sorted.forEach((data, i) => {
       map: getGlow(data.color), transparent: true, depthWrite: false,
       blending: THREE.AdditiveBlending, opacity: glowStrength
     }));
-    glow.scale.setScalar(r * glowSize);
+    glow.scale.setScalar(Math.min(glowSize, 300 / baseR));
+    glows.push({ sprite: glow, factor: glowSize, max: 300 });
     group.add(glow);
 
     if (isStar) {
@@ -231,11 +262,13 @@ sorted.forEach((data, i) => {
         map: getGlow('#ffffff'), transparent: true, depthWrite: false,
         blending: THREE.AdditiveBlending, opacity: 0.4
       }));
-      inner.scale.setScalar(r * 2.8);
+      inner.scale.setScalar(Math.min(2.8, 210 / baseR));
+      glows.push({ sprite: inner, factor: 2.8, max: 210 });
       group.add(inner);
     }
   }
 
+  group.scale.setScalar(baseR);
   group.userData.body = data;
   mesh.userData.body = data;
   scene.add(group);
@@ -246,24 +279,31 @@ sorted.forEach((data, i) => {
   labelLayer.appendChild(el);
 
   bodies.push({
-    data, group, mesh, r, index: i, pos: data.pos, label: el,
+    data, group, mesh, r: baseR, index: i, pos: layout.pos, label: el, glows,
     spin: isStar ? 0.02 + Math.random() * 0.04 : 0.12 + Math.random() * 0.2,
     isStar, isHole
   });
 });
 
 // faint path connecting the scale lane
-{
+let laneLine = null;
+function buildLane() {
+  if (laneLine) {
+    scene.remove(laneLine);
+    laneLine.geometry.dispose();
+    laneLine.material.dispose();
+  }
   const pts = bodies.map(b => b.pos.clone());
   const curve = new THREE.CatmullRomCurve3(pts);
   const sampled = curve.getPoints(700);
   const geo = new THREE.BufferGeometry().setFromPoints(sampled);
-  const line = new THREE.Line(geo, new THREE.LineBasicMaterial({
+  laneLine = new THREE.Line(geo, new THREE.LineBasicMaterial({
     color: 0x5fd8ff, transparent: true, opacity: 0.13,
     blending: THREE.AdditiveBlending, depthWrite: false
   }));
-  scene.add(line);
+  scene.add(laneLine);
 }
+buildLane();
 
 const byId = (id) => bodies.find(b => b.data.id === id);
 const earthBody = byId('earth');
@@ -435,6 +475,10 @@ const soundBtn = $('soundBtn');
 const exitExploreBtn = $('exitExplore');
 const touchControls = $('touchControls');
 const flashEl = $('flash');
+const scaleBtn = $('scaleBtn');
+const scaleModeLabel = $('scaleModeLabel');
+const scaleStartBtn = $('scaleStartBtn');
+const scaleStartLabel = $('scaleStartLabel');
 
 // ---------------------------------------------------------------- audio
 let actx = null;
@@ -592,6 +636,93 @@ function resetProbe() {
   probeVisual.group.position.copy(probe.pos);
   probeVisual.group.lookAt(probe.pos.clone().add(forward));
   probeVisual.group.visible = state.mode === 'hunt' || state.mode === 'explore';
+}
+
+function syncBodyScale(b) {
+  b.group.scale.setScalar(b.r);
+  for (const g of b.glows) g.sprite.scale.setScalar(Math.min(g.factor, g.max / b.r));
+}
+
+function updateScaleUI() {
+  const on = scaleMode === 'true';
+  if (scaleBtn) {
+    scaleBtn.classList.toggle('active', on);
+    scaleBtn.setAttribute('aria-pressed', String(on));
+    scaleBtn.title = on ? 'True scale on — linear worlds, compressed giants' : 'True scale off — logarithmic compression';
+  }
+  if (scaleModeLabel) scaleModeLabel.textContent = on ? 'TRUE' : 'LOG';
+  if (scaleStartBtn) {
+    scaleStartBtn.classList.toggle('active', on);
+    scaleStartBtn.setAttribute('aria-pressed', String(on));
+  }
+  if (scaleStartLabel) scaleStartLabel.textContent = on ? 'TRUE SCALE: ON' : 'TRUE SCALE: OFF';
+  document.body.classList.toggle('true-scale', on);
+}
+
+function refocusAfterScale() {
+  const focus = (state.mode === 'hunt' || state.mode === 'paused') ? state.target : state.focus;
+  if (!focus) {
+    if (state.mode !== 'results') resetProbe();
+    return;
+  }
+  const dir = probe.pos.clone().sub(focus.pos);
+  if (dir.lengthSq() < 0.0001) dir.set(1, 0.35, 1);
+  dir.normalize();
+  const dist = scanRange(focus) * 1.08;
+  probe.pos.copy(focus.pos).addScaledVector(dir, dist);
+  probe.vel.set(0, 0, 0);
+  const to = focus.pos.clone().sub(probe.pos).normalize();
+  cam.yaw = Math.atan2(-to.x, -to.z);
+  cam.pitch = clamp(Math.asin(to.y), -0.9, 0.9);
+  cam.dist = Math.max(14, focus.r * 0.7 + 10);
+  cam.height = Math.max(4.6, focus.r * 0.22 + 3);
+  computeForward();
+  const side = 3.4 * clamp(camera.aspect / 1.6, 0.4, 1);
+  camera.position.copy(probe.pos)
+    .addScaledVector(forward, -cam.dist)
+    .addScaledVector(right, side)
+    .addScaledVector(up, cam.height);
+  camera.lookAt(probe.pos.clone().addScaledVector(forward, 26).addScaledVector(up, 1.2));
+  probeVisual.group.position.copy(probe.pos);
+  probeVisual.group.lookAt(probe.pos.clone().add(forward));
+}
+
+function applyScaleMode(mode, silent = false) {
+  if (mode !== 'true' && mode !== 'log') return;
+  if (mode === scaleMode) return;
+  scaleMode = mode;
+
+  for (const b of bodies) {
+    const layout = b.data.layouts[mode];
+    b.pos = layout.pos;
+    b.r = layout.r;
+    b.group.position.copy(layout.pos);
+    syncBodyScale(b);
+  }
+  buildLane();
+  scene.updateMatrixWorld(true);
+  updateScaleUI();
+
+  if (state.mode === 'hunt' || state.mode === 'explore' || state.mode === 'paused') {
+    refocusAfterScale();
+    if (state.target) {
+      placeBeacon(state.target);
+      beacon.visible = (state.mode === 'hunt' || state.mode === 'paused') && !state.lock && !state.cardOpen;
+    }
+  } else if (state.mode === 'menu') {
+    menuCam.angle = 0;
+  }
+
+  if (!silent) {
+    toast(mode === 'true'
+      ? 'TRUE SCALE · LINEAR WORLDS · GIANTS COMPRESSED'
+      : 'LOG SCALE · PLAYABLE COMPRESSION', 'good', 2300);
+    tone(mode === 'true' ? 520 : 420, 0.1, 'sine', 0.03);
+  }
+}
+
+function toggleScaleMode() {
+  applyScaleMode(scaleMode === 'log' ? 'true' : 'log');
 }
 
 function startHunt() {
@@ -896,6 +1027,8 @@ soundBtn.addEventListener('click', () => {
   soundBtn.textContent = state.muted ? '♪̸' : '♪';
   if (!state.muted) tone(600, 0.08, 'sine', 0.03);
 });
+scaleBtn?.addEventListener('click', toggleScaleMode);
+scaleStartBtn?.addEventListener('click', toggleScaleMode);
 
 // ---------------------------------------------------------------- input
 const keys = new Set();
@@ -969,6 +1102,10 @@ window.addEventListener('keydown', (e) => {
     if (state.mode === 'hunt') pauseGame();
     else if (state.mode === 'paused') resumeGame();
     else if (state.mode === 'explore') toMenu();
+    return;
+  }
+  if (e.code === 'KeyT') {
+    toggleScaleMode();
     return;
   }
   if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyF'].includes(e.code)) {
@@ -1358,8 +1495,12 @@ window.addEventListener('orientationchange', () => setTimeout(onResize, 250));
 // ---------------------------------------------------------------- boot
 updateHUD();
 setLives();
+updateScaleUI();
 camera.position.set(0, 0, 10);
 requestAnimationFrame(frame);
 
 // expose a tiny hook for automated visual checks
-window.__cosmic = { state, bodies, probe, camera, startHunt, startExplore };
+window.__cosmic = {
+  state, bodies, probe, camera, startHunt, startExplore,
+  applyScaleMode, getScaleMode: () => scaleMode
+};
