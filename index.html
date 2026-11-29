@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#05070f" />
+  <meta name="description" content="A realistic 3D cosmic scale sandbox. Explore the Solar System, the stellar neighborhood, and a true-scale lineup of 27 worlds and stars." />
+  <title>Cosmic Scale — 3D Size Sandbox</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23070b16'/%3E%3Ccircle cx='32' cy='32' r='11' fill='%23ffcf6b'/%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%236fd8ff' stroke-width='2' opacity='.7'/%3E%3Ccircle cx='52' cy='18' r='3' fill='%236fd8ff'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="app">
+    <div id="stage">
+      <canvas id="scene" aria-label="3D cosmic scale sandbox"></canvas>
+      <div id="vignette"></div>
+      <div id="scan-flash"></div>
+    </div>
+
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <span class="orbit"></span>
+          <span class="core"></span>
+        </div>
+        <div class="brand-text">
+          <h1>COSMIC&nbsp;SCALE</h1>
+          <p>3D size sandbox</p>
+        </div>
+      </div>
+
+      <nav class="tabs" id="tabs" aria-label="View mode">
+        <button data-mode="system" class="active"><span>Solar System</span><small>12 bodies</small></button>
+        <button data-mode="stars"><span>Stellar Neighborhood</span><small>15 stars</small></button>
+        <button data-mode="lineup"><span>True-Scale Lineup</span><small>27 bodies</small></button>
+      </nav>
+
+      <div class="top-actions">
+        <button id="codex-btn" class="pill-btn" title="Open body codex">
+          <span class="dot-ico"></span>
+          <span class="pill-label">Codex</span>
+          <b id="codex-count">0/27</b>
+        </button>
+        <button id="sound-btn" class="round-btn" title="Toggle sound" aria-label="Toggle sound">♪</button>
+        <button id="help-btn" class="round-btn" title="Help" aria-label="Help">?</button>
+      </div>
+      <div class="progress-track"><div id="progress-fill"></div></div>
+    </header>
+
+    <div class="bottom-left">
+      <aside id="info" class="panel info hidden" aria-live="polite">
+        <button id="info-close" class="close-btn" aria-label="Close info panel">×</button>
+        <div class="info-top">
+          <span id="info-kind" class="chip">PLANET</span>
+          <span id="info-cat" class="muted">Solar System</span>
+          <span id="info-scanned" class="chip scanned hidden">Scanned</span>
+        </div>
+        <h2 id="info-name">Earth</h2>
+        <p id="info-tagline" class="tagline"></p>
+        <div class="stat-grid">
+          <div class="stat">
+            <label>Mean radius</label>
+            <strong id="info-radius">6,371 km</strong>
+            <small id="info-radius-cmp"></small>
+          </div>
+          <div class="stat">
+            <label>Distance</label>
+            <strong id="info-dist">1 AU</strong>
+            <small id="info-dist-sub"></small>
+          </div>
+          <div class="stat">
+            <label>Period</label>
+            <strong id="info-period">365 days</strong>
+            <small id="info-temp"></small>
+          </div>
+        </div>
+        <ul id="info-facts" class="facts"></ul>
+        <div class="info-actions">
+          <button id="scan-btn" class="primary">Scan body <span class="key-hint">S</span></button>
+          <button id="focus-btn">Center view</button>
+        </div>
+      </aside>
+
+      <div id="hint" class="hint">
+        <span>Drag to orbit</span><span>Scroll to zoom</span><span>Click a world to scan</span>
+      </div>
+    </div>
+
+    <div class="bottom-right">
+      <div id="timebar" class="panel timebar">
+        <button id="play-btn" class="round-btn small" title="Pause / play">❚❚</button>
+        <div class="time-main">
+          <div class="time-meta"><span id="speed-label">1.0×</span><span id="sim-time">Day 0</span></div>
+          <input id="speed-slider" type="range" min="0" max="100" value="42" aria-label="Simulation speed" />
+        </div>
+        <button id="reset-time" class="round-btn small" title="Reset simulation time">↺</button>
+      </div>
+
+      <section id="lab" class="panel lab">
+        <header class="panel-head">
+          <h3>Scale Lab</h3>
+          <button id="lab-toggle" class="chev" aria-label="Collapse scale lab">−</button>
+        </header>
+        <div class="lab-body">
+          <div id="exp-block">
+            <div class="slider-label">
+              <span>Visual size boost</span>
+              <output id="exp-out">×0.50</output>
+            </div>
+            <input id="exp-slider" type="range" min="30" max="62" value="50" aria-label="Size exaggeration" />
+          </div>
+          <p class="micro" id="exp-note">Small worlds are enlarged so you can see them. The Lineup uses true sizes.</p>
+          <div class="toggles">
+            <label class="switch" id="orbits-switch"><input type="checkbox" id="orbits-toggle" checked /><span>Orbits</span></label>
+            <label class="switch"><input type="checkbox" id="labels-toggle" checked /><span>Labels</span></label>
+            <label class="switch" id="spin-wrap"><input type="checkbox" id="spin-toggle" checked /><span>Spin</span></label>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div id="lineup-bar" class="panel lineup-bar hidden">
+      <div class="lineup-head">
+        <div class="lineup-title">
+          <h3>One true scale</h3>
+          <p class="micro" id="tier-note">Jupiter = 1.20 units · true relative radii</p>
+        </div>
+        <div class="tier-tabs" id="tier-tabs" aria-label="Lineup scale group">
+          <button data-tier="worlds" class="active">Worlds</button>
+          <button data-tier="stars">Nearby stars</button>
+          <button data-tier="giants">Supergiants</button>
+        </div>
+        <div class="lineup-actions">
+          <button id="fit-all">Fit all</button>
+          <button id="duel-btn" class="primary">Size Duel</button>
+        </div>
+      </div>
+      <div class="rail" id="body-rail" aria-label="Jump to a body"></div>
+    </div>
+
+    <div id="label-layer"></div>
+
+    <aside id="codex" class="drawer hidden" aria-label="Body codex">
+      <header class="drawer-head">
+        <div>
+          <h2>Body Codex</h2>
+          <p class="micro" id="codex-sub">0 of 27 scanned</p>
+        </div>
+        <button id="codex-close" class="close-btn" aria-label="Close codex">×</button>
+      </header>
+      <div class="codex-progress"><div id="codex-bar"></div></div>
+      <div id="codex-groups" class="codex-groups"></div>
+      <footer class="drawer-foot micro">Scan every body to become a Cosmic Cartographer.</footer>
+    </aside>
+
+    <div id="duel" class="modal hidden" role="dialog" aria-modal="true" aria-label="Size Duel">
+      <div class="duel-card">
+        <div class="duel-top">
+          <div><span class="chip">SIZE DUEL</span><span class="micro" id="duel-round">Round 1 / 10</span></div>
+          <div class="duel-score">Score <b id="duel-score">0</b><span id="duel-streak" class="micro"></span></div>
+        </div>
+        <p class="duel-q">Which body is larger?</p>
+        <div class="duel-options">
+          <button class="duel-option" data-pick="a"><small>A</small><span id="duel-a">Earth</span></button>
+          <button class="duel-option" data-pick="b"><small>B</small><span id="duel-b">Jupiter</span></button>
+        </div>
+        <div id="duel-feedback" class="duel-feedback"></div>
+        <button id="duel-close" class="link-btn">Exit duel</button>
+      </div>
+    </div>
+
+    <div id="win" class="modal hidden" role="dialog" aria-modal="true" aria-label="All bodies scanned">
+      <div class="win-card">
+        <div class="win-glow"></div>
+        <span class="chip">CODEX COMPLETE</span>
+        <h2>Cosmic Cartographer</h2>
+        <p>You have scanned all 27 worlds and stars — from a 1,188 km dwarf planet to a star 2,150 times wider than the Sun.</p>
+        <div class="win-stats">
+          <div><strong>27</strong><span>bodies</span></div>
+          <div><strong id="win-best">0</strong><span>duel best</span></div>
+          <div><strong id="win-time">0m</strong><span>explored</span></div>
+        </div>
+        <div class="win-actions">
+          <button id="win-close" class="primary">Keep exploring</button>
+          <button id="win-reset" class="link-btn">Reset codex</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="help" class="modal hidden" role="dialog" aria-modal="true" aria-label="How to play">
+      <div class="help-card">
+        <header>
+          <h2>How to explore</h2>
+          <button id="help-close" class="close-btn" aria-label="Close help">×</button>
+        </header>
+        <div class="help-grid">
+          <div><b>Scan</b><span>Click a world, then press <em>Scan body</em>. Find all 27.</span></div>
+          <div><b>Orbit</b><span>Drag with one finger or the mouse. Scroll or pinch to zoom.</span></div>
+          <div><b>Travel</b><span>Use the three view tabs. The codex can fly you to any body.</span></div>
+          <div><b>Compare</b><span>The Lineup shows true relative radii. Zoom in to see small worlds.</span></div>
+          <div><b>Size Duel</b><span>Ten rounds. Pick the larger body. Your best score is saved.</span></div>
+          <div><b>Scale Lab</b><span>Exaggerate sizes, hide orbits, or pause the planets.</span></div>
+        </div>
+        <p class="micro">Vulcan is a historical hypothetical planet, included for scale context. Star radii and distances are approximate, compiled from published estimates.</p>
+      </div>
+    </div>
+
+    <div id="toast" class="toast" role="status"></div>
+    <div id="boot" class="boot"><div class="boot-ring"></div><span>Charting the cosmos…</span></div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
