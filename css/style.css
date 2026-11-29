@@ -187,7 +187,7 @@ body {
 #intro .bar.bottom { bottom: 0; border-top: 1px solid rgba(255,255,255,.09); }
 
 .intro-left {
-  position: absolute; left: 6.5vw; bottom: 20vh; width: min(640px, 52vw); z-index: 3;
+  position: absolute; left: 6.5vw; bottom: 20vh; width: min(720px, 58vw); z-index: 3;
 }
 .kicker {
   display: flex; align-items: center; gap: 14px;
@@ -197,21 +197,35 @@ body {
 .kicker .rule { width: 46px; height: 1px; background: rgba(255,255,255,.6); }
 .title {
   margin-top: 22px;
-  font-family: Impact, "Arial Black", "Helvetica Neue", sans-serif;
-  font-weight: 400; font-size: clamp(74px, 11.4vw, 176px); line-height: .79;
-  letter-spacing: .012em; text-transform: uppercase;
+  font-family: Impact, "Haettenschweiler", "Arial Narrow", "Arial Black", "Helvetica Neue", sans-serif;
+  font-weight: 900; font-size: clamp(50px, 7.2vw, 108px); line-height: .8;
+  letter-spacing: 0; text-transform: uppercase;
   transform: skewX(-5deg);
   background: linear-gradient(178deg, #ffffff 8%, #dfe9f0 36%, #8d9aa5 62%, #f2f6f9 84%);
   -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(0 8px 30px rgba(0,0,0,.8));
 }
 .title span {
-  display: inline-block;
+  display: inline-block; white-space: nowrap;
   background: linear-gradient(180deg, #ffe9a8 0%, #e3b94c 52%, #8a6a20 100%);
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
+.iv-lockup { display: flex; align-items: flex-end; gap: 18px; margin-top: 4px; }
+.iv {
+  font-family: Impact, "Haettenschweiler", "Arial Narrow", "Arial Black", "Helvetica Neue", sans-serif;
+  font-weight: 900; font-size: clamp(58px, 8.2vw, 128px); line-height: .78;
+  letter-spacing: .02em; text-transform: uppercase;
+  background: linear-gradient(180deg, #fff3c2 0%, #e3b94c 48%, #8a6a20 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 8px 26px rgba(0,0,0,.85));
+  transform: skewX(-5deg);
+}
+.iv-city {
+  padding-bottom: 12px; font-size: 11px; letter-spacing: .42em;
+  color: rgba(238,245,250,.72); text-transform: uppercase;
+}
 .tagline {
-  margin-top: 16px; font-size: 11px; letter-spacing: .52em; color: rgba(236,244,249,.7);
+  margin-top: 14px; font-size: 11px; letter-spacing: .52em; color: rgba(236,244,249,.7);
 }
 .start-row { display: flex; align-items: center; gap: 26px; margin-top: 38px; }
 #start-btn {
@@ -367,8 +381,11 @@ body {
   .mbtn#btn-run { right: 6px; bottom: 78px; }
   .mbtn#btn-horn { right: 76px; bottom: 84px; width: 46px; height: 46px; }
 
-  .intro-left { left: 7vw; width: 84vw; bottom: 16vh; }
-  .title { font-size: clamp(58px, 19vw, 120px); }
+  .intro-left { left: 7vw; width: 84vw; bottom: 14vh; }
+  .title { font-size: clamp(40px, 12.2vw, 72px); }
+  .iv-lockup { gap: 12px; margin-top: 2px; }
+  .iv { font-size: clamp(46px, 14vw, 86px); }
+  .iv-city { font-size: 8px; letter-spacing: .28em; padding-bottom: 8px; }
   .intro-right { display: none; }
   .tagline { font-size: 8px; letter-spacing: .36em; margin-top: 12px; }
   .kicker { font-size: 8px; letter-spacing: .3em; }
