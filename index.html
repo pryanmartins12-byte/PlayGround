@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#03040a">
+  <meta name="description" content="Cosmic Scale Lab — a hyper-realistic 3D universe sandbox. Explore planets, moons, stars and the largest known worlds, then test your size knowledge in Size Duel.">
+  <title>Cosmic Scale Lab — Universe Sandbox</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23050711'/%3E%3Ccircle cx='32' cy='32' r='14' fill='%236fe7ff'/%3E%3Cellipse cx='32' cy='32' rx='27' ry='9' fill='none' stroke='%23ffb86b' stroke-width='3' transform='rotate(-22 32 32)'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./css/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.js",
+        "three/addons/": "./vendor/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <canvas id="scene" aria-label="Interactive 3D universe. Drag to orbit and scroll to zoom."></canvas>
+    <div class="space-vignette" aria-hidden="true"></div>
+    <div class="grain" aria-hidden="true"></div>
+
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true"><i></i></div>
+        <div class="brand-text">
+          <strong>COSMIC</strong>
+          <em>SCALE LAB</em>
+        </div>
+      </div>
+
+      <nav class="modes" aria-label="Game modes">
+        <button class="mode-btn active" data-mode="sandbox" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><ellipse cx="12" cy="12" rx="9.2" ry="4.1" transform="rotate(-24 12 12)"/></svg>
+          <span>Sandbox</span>
+        </button>
+        <button class="mode-btn" data-mode="compare" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>
+          <span>Compare</span>
+        </button>
+        <button class="mode-btn" data-mode="duel" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4l14 16M19 4L5 20M4 7l4-3M20 7l-4-3M4 17l4 3M20 17l-4 3"/></svg>
+          <span>Size Duel</span>
+        </button>
+      </nav>
+
+      <div class="top-actions">
+        <button class="icon-btn" id="tour-btn" type="button" aria-label="Start guided tour" title="Guided tour">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19l5-14 5 9 3-4 3 9H4z"/><circle cx="18" cy="5" r="2"/></svg>
+          <span>Tour</span>
+        </button>
+        <button class="icon-btn" id="sound-btn" type="button" aria-label="Enable sound" title="Sound">
+          <svg class="icon-sound-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>
+          <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 8a5 5 0 010 8M19 5a9 9 0 010 14"/></svg>
+          <span>Sound</span>
+        </button>
+        <button class="icon-btn" id="fullscreen-btn" type="button" aria-label="Toggle fullscreen" title="Fullscreen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+        </button>
+        <button class="icon-btn mobile-only" id="catalog-toggle" type="button" aria-label="Open object library">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h10"/></svg>
+          <span>Library</span>
+        </button>
+      </div>
+    </header>
+
+    <aside class="catalog panel" id="catalog" aria-label="Object library">
+      <div class="panel-head">
+        <div>
+          <span class="kicker">Object library</span>
+          <h2>Explore the cosmos</h2>
+        </div>
+        <button class="close-btn mobile-only" id="catalog-close" type="button" aria-label="Close library">&times;</button>
+      </div>
+      <div class="search-wrap">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/></svg>
+        <input id="search" type="search" placeholder="Search worlds, stars…" autocomplete="off" spellcheck="false" aria-label="Search objects">
+      </div>
+      <div class="tabs" id="tabs" role="tablist" aria-label="Object categories"></div>
+      <div class="catalog-list" id="catalog-list"></div>
+      <div class="catalog-foot"><span class="pulse-dot"></span> Drag to orbit · scroll to zoom</div>
+    </aside>
+
+    <section class="info panel" id="info" aria-label="Selected object information">
+      <button class="info-hide" id="info-hide" type="button" aria-label="Collapse information panel">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>
+      </button>
+      <div class="info-head">
+        <span class="kicker" id="info-kicker">Selected world</span>
+        <span class="badge" id="info-badge">Planet</span>
+      </div>
+      <h1 id="info-name">Earth</h1>
+      <div class="info-type" id="info-type">Terrestrial planet</div>
+      <p class="info-fact" id="info-fact"></p>
+
+      <div class="stat-grid">
+        <div><span>Diameter</span><b id="stat-diameter">—</b></div>
+        <div><span>Mass</span><b id="stat-mass">—</b></div>
+        <div><span>Distance</span><b id="stat-distance">—</b></div>
+        <div><span>Mean temp</span><b id="stat-temp">—</b></div>
+      </div>
+
+      <div class="ratio">
+        <div class="ratio-head"><span>Width vs Earth</span><b id="ratio-label">1.00×</b></div>
+        <div class="ratio-track"><i id="ratio-fill"></i></div>
+      </div>
+
+      <div class="info-meta">
+        <div><span>Day</span><b id="info-day">—</b></div>
+        <div><span>Year</span><b id="info-year">—</b></div>
+      </div>
+
+      <button class="primary-btn" id="info-compare" type="button">
+        Open scale comparison
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </button>
+    </section>
+
+    <div class="stage-caption" id="stage-caption"><span class="pulse-dot"></span> Stage view · normalized for framing</div>
+
+    <div class="hint-chip" id="hint-chip">Drag to orbit <span></span> Scroll to zoom</div>
+
+    <section class="compare-ui" id="compare-ui" hidden aria-label="Scale comparison">
+      <div class="compare-bar panel">
+        <div class="compare-title">
+          <span class="kicker">Scale comparison</span>
+          <strong id="compare-set-name">Planets</strong>
+        </div>
+        <div class="compare-chips" id="compare-chips"></div>
+        <button class="pill-btn" id="scale-toggle" type="button">Scale: Log</button>
+      </div>
+      <div class="compare-labels" id="compare-labels"></div>
+      <div class="compare-note" id="compare-note">Logarithmic scale — every world stays visible. Click any body to inspect it.</div>
+    </section>
+
+    <section class="duel-ui" id="duel-ui" hidden aria-label="Size Duel game">
+      <div class="duel-hud panel">
+        <div class="duel-stat"><span>Round</span><b id="duel-round">1</b></div>
+        <div class="duel-stat"><span>Score</span><b id="duel-score">0</b></div>
+        <div class="duel-stat"><span>Streak</span><b id="duel-streak">0</b></div>
+        <div class="duel-stat best"><span>Best</span><b id="duel-best">0</b></div>
+        <div class="duel-timer" aria-hidden="true"><i id="duel-timer-fill"></i></div>
+      </div>
+
+      <div class="duel-question panel">
+        <span class="kicker">Size Duel</span>
+        <h2>Which body is larger?</h2>
+        <p>Diameters decide. Ten points a win — build a streak for bonus points.</p>
+      </div>
+
+      <div class="duel-tag a" id="duel-tag-a"><b>A</b></div>
+      <div class="duel-tag b" id="duel-tag-b"><b>B</b></div>
+
+      <div class="duel-actions">
+        <button class="duel-btn" id="duel-pick-a" data-pick="a" type="button">
+          <span class="pick-letter">A</span>
+          <span class="pick-copy"><b id="duel-a-name">—</b><em>is larger</em></span>
+        </button>
+        <button class="duel-btn" id="duel-pick-b" data-pick="b" type="button">
+          <span class="pick-letter">B</span>
+          <span class="pick-copy"><b id="duel-b-name">—</b><em>is larger</em></span>
+        </button>
+      </div>
+
+      <div class="duel-result panel" id="duel-result" hidden>
+        <span class="kicker" id="duel-result-kicker">Correct</span>
+        <h3 id="duel-result-title">Jupiter is larger</h3>
+        <p id="duel-result-text"></p>
+        <button class="primary-btn" id="duel-next" type="button">Next round <span>→</span></button>
+      </div>
+    </section>
+
+    <div class="tour-banner panel" id="tour-banner" hidden>
+      <span class="kicker">Guided tour</span>
+      <b id="tour-name">Earth</b>
+      <div class="tour-progress"><i id="tour-progress"></i></div>
+      <button class="pill-btn" id="tour-stop" type="button">Stop</button>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <div class="loading" id="loading">
+      <div class="loader-orb"><i></i></div>
+      <span>Initialising cosmos</span>
+      <small>Generating worlds</small>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
