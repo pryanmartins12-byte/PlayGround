@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
+<meta name="theme-color" content="#03050c" />
+<title>Cosmic Scale — Size Hunter</title>
+<link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+<canvas id="scene" aria-label="3D universe size comparison"></canvas>
+<div class="vignette" aria-hidden="true"></div>
+<div id="labels" aria-hidden="true"></div>
+
+<div id="hud" class="hidden">
+  <header class="hud-top">
+    <div class="brand">
+      <span class="brand-mark"></span>
+      <div><b>COSMIC SCALE</b><i>SIZE HUNTER</i></div>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><label>SCORE</label><b id="score">0</b></div>
+      <div class="stat"><label>ROUND</label><b id="round">1<span>/10</span></b></div>
+      <div class="stat lives"><label>HULL</label><b id="lives">◆◆◆</b></div>
+    </div>
+
+    <div class="top-actions">
+      <button id="soundBtn" class="icon-btn" aria-label="Toggle sound">♪</button>
+      <button id="pauseBtn" class="icon-btn" aria-label="Pause">❚❚</button>
+    </div>
+  </header>
+
+  <div class="timer-track"><div id="timerBar"></div></div>
+
+  <section id="targetPanel" class="glass">
+    <span class="eyebrow"><i class="pulse-dot"></i> TARGET LOCK</span>
+    <h2 id="targetName">—</h2>
+    <p id="targetHint">—</p>
+    <div class="target-meta">
+      <span id="targetType">—</span>
+      <span id="targetDist">—</span>
+    </div>
+  </section>
+
+  <div id="explorePanel" class="glass hidden">
+    <span class="eyebrow"><i class="pulse-dot"></i> FREE EXPLORE</span>
+    <h2>Scale Archive</h2>
+    <p>Click or tap any body to open its file. 47 objects, 12 orders of magnitude.</p>
+    <div class="target-meta"><span>NO TIMER</span><span>47 OBJECTS</span></div>
+  </div>
+
+  <div id="pointer" class="hidden">
+    <div class="pointer-arrow"></div>
+    <div class="pointer-core"></div>
+    <span id="pointerDist">—</span>
+  </div>
+
+  <div id="reticle">
+    <i class="r-tl"></i><i class="r-tr"></i><i class="r-bl"></i><i class="r-br"></i>
+    <span id="reticleText">SCAN</span>
+  </div>
+
+  <div id="toast" role="status"></div>
+
+  <div class="hint-bar" id="hintBar">
+    <span><kbd>W A S D</kbd> fly</span>
+    <span><kbd>drag</kbd> look</span>
+    <span><kbd>SPACE</kbd> autopilot</span>
+    <span><kbd>E</kbd> scan</span>
+  </div>
+
+  <div class="action-bar">
+    <button id="autoBtn" class="hud-btn ghost"><span class="dot"></span>AUTO</button>
+    <button id="scanBtn" class="hud-btn primary">SCAN <kbd>E</kbd></button>
+    <button id="exitExplore" class="hud-btn ghost hidden">EXIT</button>
+  </div>
+
+  <div id="touchControls" class="hidden">
+    <div id="stick"><div id="knob"></div></div>
+  </div>
+</div>
+
+<section id="card" class="card hidden" aria-live="polite">
+  <div class="card-top">
+    <span class="eyebrow" id="cardEyebrow">OBJECT FILE</span>
+    <button id="cardClose" class="card-close" aria-label="Close">✕</button>
+  </div>
+  <h2 id="cardName">—</h2>
+  <div class="chips"><span id="cardType" class="chip">—</span><span id="cardBadge" class="chip alt hidden">HYPOTHETICAL</span></div>
+  <div class="radius-row">
+    <div><label>RADIUS</label><b id="cardRadius">—</b></div>
+    <div><label>VS EARTH</label><b id="cardRatio">—</b></div>
+  </div>
+  <div class="compare">
+    <div class="compare-track"><div id="compareFill"></div><span class="earth-mark"></span></div>
+    <p id="cardCompare">—</p>
+  </div>
+  <p id="cardFact" class="fact">—</p>
+  <div class="card-foot">
+    <span id="cardRank">—</span>
+    <button id="cardNext" class="hud-btn primary">NEXT TARGET →</button>
+  </div>
+</section>
+
+<section id="startScreen" class="screen start-screen">
+  <div class="start-inner">
+    <div class="kicker"><span></span> INTERSTELLAR SCALE EXPEDITION</div>
+    <h1>COSMIC<br /><em>SCALE</em></h1>
+    <p class="lede">Fly a probe through <b>47 worlds, stars and monsters</b> — from a 715 km dwarf planet to a black hole wider than our Solar System. Track the signal, get close, and scan.</p>
+    <div class="start-actions">
+      <button id="startBtn" class="big-btn primary">Start</button>
+      <button id="exploreBtn" class="big-btn ghost">Explore freely</button>
+    </div>
+    <div class="start-meta">
+      <div><b>47</b><span>OBJECTS</span></div>
+      <div><b>10</b><span>TARGETS</span></div>
+      <div><b>12</b><span>ORDERS OF MAGNITUDE</span></div>
+      <div><b>3</b><span>HULL PLATES</span></div>
+    </div>
+    <p class="controls-line"><kbd>WASD</kbd> fly · <kbd>drag</kbd> look · <kbd>SPACE</kbd> autopilot · <kbd>E</kbd> scan</p>
+  </div>
+  <div class="start-credit">REAL RADII · LOGARITHMIC 3D SCALE · BEST IN LANDSCAPE</div>
+</section>
+
+<section id="pauseScreen" class="screen hidden">
+  <div class="modal glass">
+    <span class="eyebrow">SYSTEM PAUSED</span>
+    <h2>Hold your orbit.</h2>
+    <p>The scale archive will wait. Resume when you are ready.</p>
+    <button id="resumeBtn" class="big-btn primary">Resume</button>
+    <button id="pauseQuit" class="text-btn">Abandon expedition</button>
+  </div>
+</section>
+
+<section id="resultsScreen" class="screen hidden">
+  <div class="modal glass results">
+    <span class="eyebrow">EXPEDITION COMPLETE</span>
+    <h2 id="resultRank">Scale Master</h2>
+    <div class="result-score"><b id="resultScore">0</b><span>POINTS</span></div>
+    <div class="result-grid">
+      <div><b id="resultCorrect">0/10</b><span>OBJECTS SCANNED</span></div>
+      <div><b id="resultBest">0</b><span>PERSONAL BEST</span></div>
+      <div><b id="resultStreak">0</b><span>BEST STREAK</span></div>
+    </div>
+    <p id="resultLine">You crossed the known universe of size. Now try to do it faster.</p>
+    <div class="start-actions">
+      <button id="againBtn" class="big-btn primary">Play again</button>
+      <button id="resultsExplore" class="big-btn ghost">Explore freely</button>
+    </div>
+  </div>
+</section>
+
+<div id="flash" aria-hidden="true"></div>
+
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>
