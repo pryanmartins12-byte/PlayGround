@@ -211,6 +211,33 @@ body {
 .icon-btn:hover { color: var(--cyan); border-color: rgba(127, 231, 255, 0.5); }
 .icon-btn.off { opacity: 0.45; text-decoration: line-through; }
 
+.scale-toggle {
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: rgba(7, 13, 25, 0.6);
+  border: 1px solid rgba(127, 231, 255, 0.16);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 7px;
+  letter-spacing: 0.16em;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  text-transform: uppercase;
+  transition: color 0.2s, border-color 0.2s, background 0.2s, box-shadow 0.2s;
+}
+.scale-toggle b { color: #b7d9e8; font-size: 9px; letter-spacing: 0.1em; }
+.scale-toggle:hover { border-color: rgba(127, 231, 255, 0.5); color: var(--cyan); }
+.scale-toggle.active {
+  border-color: rgba(127, 231, 255, 0.65);
+  background: rgba(127, 231, 255, 0.12);
+  color: #eaf6ff;
+  box-shadow: 0 0 18px rgba(127, 231, 255, 0.14);
+}
+.scale-toggle.active b { color: #fff; text-shadow: 0 0 8px var(--cyan); }
+
 .timer-track {
   position: absolute;
   top: 70px;
@@ -699,6 +726,49 @@ kbd {
 }
 .lede b { color: #eaf6ff; font-weight: 600; }
 .start-actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.scale-start {
+  margin-top: 14px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(127, 231, 255, 0.18);
+  background: rgba(8, 15, 28, 0.5);
+  color: #9db6c9;
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: color 0.2s, border-color 0.2s, background 0.2s, box-shadow 0.2s;
+}
+.scale-start:hover { border-color: rgba(127, 231, 255, 0.55); color: #dff4ff; }
+.scale-start.active {
+  border-color: rgba(127, 231, 255, 0.65);
+  background: rgba(127, 231, 255, 0.1);
+  color: #eaf6ff;
+  box-shadow: 0 0 20px rgba(127, 231, 255, 0.12);
+}
+.scale-start-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dim);
+  transition: background 0.2s, box-shadow 0.2s;
+}
+.scale-start.active .scale-start-dot { background: var(--cyan); box-shadow: 0 0 9px var(--cyan); }
+.scale-note {
+  margin: 8px 0 0;
+  max-width: 560px;
+  font-family: var(--mono);
+  font-size: 7.5px;
+  line-height: 1.5;
+  letter-spacing: 0.06em;
+  color: var(--dim);
+  text-transform: uppercase;
+}
 .big-btn {
   min-width: 168px;
   height: 54px;
@@ -875,6 +945,8 @@ kbd {
   .brand-mark { width: 20px; height: 20px; }
   .top-actions { gap: 6px; }
   .icon-btn { width: 30px; height: 30px; }
+  .scale-toggle { height: 30px; padding: 0 8px; font-size: 6px; gap: 5px; }
+  .scale-toggle b { font-size: 8px; }
   .timer-track { top: 82px; left: 12px; right: 12px; }
   #targetPanel, #explorePanel { top: 92px; width: calc(100vw - 20px); padding: 10px 14px 9px; }
   #targetPanel h2 { font-size: 19px; }
@@ -912,6 +984,8 @@ kbd {
   .controls-line { display: none; }
   .start-credit { left: 0; right: 0; text-align: center; bottom: 12px; font-size: 6.5px; }
   .big-btn { min-width: 140px; height: 48px; font-size: 10.5px; padding: 0 20px; }
+  .scale-start { margin-top: 12px; height: 32px; font-size: 7px; }
+  .scale-note { display: none; }
   .modal { padding: 26px 20px; }
   .modal h2 { font-size: 28px; }
   .results .result-score b { font-size: 48px; }
@@ -919,10 +993,14 @@ kbd {
 }
 
 @media (max-height: 560px) and (orientation: landscape) {
+  .start-inner { padding-top: 8px; padding-bottom: 8px; }
   .start-inner h1 { font-size: clamp(42px, 12vh, 78px); }
-  .lede { margin: 12px 0 16px; font-size: 11.5px; max-width: 470px; }
-  .start-meta { margin-top: 14px; padding-top: 10px; }
-  .controls-line { margin-top: 10px; }
+  .lede { margin: 12px 0 10px; font-size: 11.5px; max-width: 470px; }
+  .big-btn { height: 46px; }
+  .scale-start { margin-top: 8px; height: 30px; }
+  .start-meta { margin-top: 10px; padding-top: 8px; }
+  .scale-note { display: none; }
+  .controls-line { margin-top: 8px; }
   #targetPanel { top: 70px; padding: 8px 16px; }
   #targetPanel h2 { font-size: 18px; }
   #targetPanel p { display: none; }

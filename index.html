@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
 <meta name="theme-color" content="#03050c" />
 <title>Cosmic Scale — Size Hunter</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%237fe7ff'/%3E%3Ccircle cx='32' cy='32' r='11' fill='%2303050c'/%3E%3C/svg%3E" />
 <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -26,6 +27,9 @@
     </div>
 
     <div class="top-actions">
+      <button id="scaleBtn" class="scale-toggle" aria-pressed="false" title="True scale off — logarithmic compression">
+        <span>SCALE</span><b id="scaleModeLabel">LOG</b>
+      </button>
       <button id="soundBtn" class="icon-btn" aria-label="Toggle sound">♪</button>
       <button id="pauseBtn" class="icon-btn" aria-label="Pause">❚❚</button>
     </div>
@@ -68,6 +72,7 @@
     <span><kbd>drag</kbd> look</span>
     <span><kbd>SPACE</kbd> autopilot</span>
     <span><kbd>E</kbd> scan</span>
+    <span><kbd>T</kbd> scale</span>
   </div>
 
   <div class="action-bar">
@@ -112,15 +117,19 @@
       <button id="startBtn" class="big-btn primary">Start</button>
       <button id="exploreBtn" class="big-btn ghost">Explore freely</button>
     </div>
+    <button id="scaleStartBtn" class="scale-start" aria-pressed="false" title="Toggle true linear scale">
+      <span class="scale-start-dot"></span><span id="scaleStartLabel">TRUE SCALE: OFF</span>
+    </button>
+    <p class="scale-note">Log compresses everything · true is linear for worlds and exoplanets above a small visibility floor, with stars above 90× Earth gently compressed.</p>
     <div class="start-meta">
       <div><b>47</b><span>OBJECTS</span></div>
       <div><b>10</b><span>TARGETS</span></div>
       <div><b>12</b><span>ORDERS OF MAGNITUDE</span></div>
       <div><b>3</b><span>HULL PLATES</span></div>
     </div>
-    <p class="controls-line"><kbd>WASD</kbd> fly · <kbd>drag</kbd> look · <kbd>SPACE</kbd> autopilot · <kbd>E</kbd> scan</p>
+    <p class="controls-line"><kbd>WASD</kbd> fly · <kbd>drag</kbd> look · <kbd>SPACE</kbd> autopilot · <kbd>E</kbd> scan · <kbd>T</kbd> true scale</p>
   </div>
-  <div class="start-credit">REAL RADII · LOGARITHMIC 3D SCALE · BEST IN LANDSCAPE</div>
+  <div class="start-credit">REAL RADII · LOG / TRUE SCALE · BEST IN LANDSCAPE</div>
 </section>
 
 <section id="pauseScreen" class="screen hidden">
