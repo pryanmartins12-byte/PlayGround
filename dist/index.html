@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#090b0d" />
+    <title>Los Santos: Street Heat</title>
+    <script type="module" crossorigin src="./assets/index-CwfmcjUA.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DmIApR4H.css">
+  </head>
+  <body>
+    <div id="app">
+      <div id="game"></div>
+
+      <div id="hud" class="hud">
+        <div class="hud-top-left">
+          <div class="radar-shell">
+            <canvas id="radar" width="320" height="320"></canvas>
+            <div class="radar-ring"></div>
+            <div class="radar-north">N</div>
+            <div class="radar-zoom">+</div>
+          </div>
+          <div class="location-line">
+            <span class="location-name" id="locationName">VESPUCCI BEACH</span>
+            <span class="location-district">LOS SANTOS</span>
+          </div>
+        </div>
+
+        <div class="hud-top-right">
+          <div class="wanted" id="wanted">
+            <span class="star" data-star="1">★</span>
+            <span class="star" data-star="2">★</span>
+            <span class="star" data-star="3">★</span>
+            <span class="star" data-star="4">★</span>
+            <span class="star" data-star="5">★</span>
+          </div>
+          <div class="money"><span id="money">$12,480</span></div>
+          <div class="clock"><span id="clock">18:42</span><span class="clock-sep">·</span><span>WED</span></div>
+          <div class="vitals">
+            <div class="vital-row">
+              <span class="vital-icon health-icon">+</span>
+              <div class="bar"><i id="healthBar" style="width:100%"></i></div>
+            </div>
+            <div class="vital-row">
+              <span class="vital-icon armor-icon">◆</span>
+              <div class="bar armor"><i id="armorBar" style="width:50%"></i></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mission-panel" id="missionPanel">
+          <div class="mission-kicker"><span class="mission-dot"></span> CURRENT OBJECTIVE</div>
+          <div class="mission-main">
+            <span id="missionTitle">STEAL THE COMET</span>
+            <span class="mission-distance" id="missionDistance">44 M</span>
+          </div>
+          <div class="mission-sub" id="missionSub">The orange sports car is parked up the coast.</div>
+        </div>
+
+        <div class="center-reticle" id="reticle"><span></span></div>
+
+        <div class="interact-prompt" id="interactPrompt">
+          <span class="key">E</span>
+          <span id="interactText">ENTER VEHICLE</span>
+        </div>
+
+        <div class="toast" id="toast"></div>
+
+        <div class="speed-hud" id="speedHud">
+          <span class="speed-value" id="speedValue">0</span>
+          <span class="speed-unit">KM/H</span>
+          <div class="speed-bar"><i id="speedBar"></i></div>
+        </div>
+
+        <div class="bottom-left">
+          <div class="weapon-card">
+            <div class="weapon-art">
+              <svg viewBox="0 0 64 40" aria-hidden="true">
+                <path d="M7 13h37l5 5h8v7h-7l-5 6H29l-3 9H16l4-15H7z" fill="currentColor"/>
+                <path d="M36 20h17v5H36z" fill="#111"/>
+              </svg>
+            </div>
+            <div class="weapon-info">
+              <span class="weapon-name" id="weaponName">PISTOL</span>
+              <span class="weapon-ammo"><b id="ammo">24</b> / <span id="ammoReserve">120</span></span>
+            </div>
+          </div>
+          <div class="desktop-hints" id="desktopHints">
+            <span><kbd>WASD</kbd> MOVE</span>
+            <span><kbd>SHIFT</kbd> SPRINT</span>
+            <span><kbd>E</kbd> VEHICLE</span>
+            <span><kbd>F</kbd> FIRE</span>
+            <span><kbd>DRAG</kbd> LOOK</span>
+          </div>
+        </div>
+
+        <div class="mobile-controls" id="mobileControls">
+          <div class="joystick-zone" id="joystickZone">
+            <div class="joystick-base" id="joystickBase"><div class="joystick-knob" id="joystickKnob"></div></div>
+          </div>
+          <div class="action-cluster">
+            <button class="action-btn fire" id="btnFire"><span>FIRE</span></button>
+            <button class="action-btn vehicle" id="btnVehicle"><span>CAR</span></button>
+            <button class="action-btn sprint" id="btnSprint"><span>RUN</span></button>
+            <button class="action-btn jump" id="btnJump"><span>JUMP</span></button>
+          </div>
+        </div>
+
+        <button class="sound-toggle" id="soundToggle" title="Toggle sound">
+          <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z" fill="currentColor"/></svg>
+        </button>
+      </div>
+
+      <div class="boot" id="boot">
+        <div class="boot-glow"></div>
+        <div class="boot-content">
+          <div class="boot-eyebrow">ROCKSTAR PARODY PRESENTS</div>
+          <h1 class="boot-logo">LOS SANTOS</h1>
+          <div class="boot-sub"><span>STREET</span> HEAT</div>
+          <div class="boot-load"><i id="bootBar"></i></div>
+          <div class="boot-status" id="bootStatus">INITIALIZING CITY</div>
+        </div>
+      </div>
+
+      <div class="wasted" id="wasted">
+        <div class="wasted-inner">
+          <h2 id="wastedTitle">WASTED</h2>
+          <p id="wastedSub">LOS SANTOS MEDICAL CENTER</p>
+        </div>
+      </div>
+
+      <div class="banner" id="banner">
+        <div class="banner-kicker" id="bannerKicker">MISSION PASSED</div>
+        <h2 id="bannerTitle">HOT IMPORT</h2>
+        <p id="bannerSub">$5,000</p>
+      </div>
+
+      <div class="rotate-warning" id="rotateWarning">
+        <div class="rotate-phone">▯</div>
+        <h3>ROTATE YOUR DEVICE</h3>
+        <p>Los Santos is best experienced in landscape.</p>
+      </div>
+    </div>
+  </body>
+</html>
