@@ -10,12 +10,16 @@ import {
   cloudTexture, glowTexture, foamTexture, adTexture, signTexture, mulberry32,
 } from './textures.js'
 
-export const GRID = 9
+export const GRID = 13
 export const PITCH = 116
 export const ROAD_W = 20
 export const BLOCK_W = 96
 export const CITY_HALF = (GRID * PITCH + ROAD_W) / 2
-export const BEACH_END = 760
+// The beach strip keeps the same width it always had, shifted out with the
+// larger island. All beach-side authoring below goes through B().
+export const BEACH_OFFSET = CITY_HALF - 532
+export const BEACH_END = CITY_HALF + 228
+export const B = (x) => x + BEACH_OFFSET
 export const roadAt = (i) => (i - GRID / 2) * PITCH
 export const blockCenter = (b) => (b - GRID / 2) * PITCH + PITCH / 2
 export const SUN_DIR = new THREE.Vector3(0.52, 0.63, 0.58).normalize()
@@ -84,6 +88,10 @@ export function buildWorld(scene, renderer) {
   const hydrantSpots = []
   const umbrellas = []
   const towels = []
+  const doors = []
+  const boats = []
+  const nightLights = []
+  const litWindows = []
 
   const rand = (a, b) => a + rng() * (b - a)
   const pick = (arr) => arr[Math.floor(rng() * arr.length)]
@@ -146,9 +154,9 @@ export function buildWorld(scene, renderer) {
     })
     const s = new THREE.Sprite(m)
     s.scale.setScalar(scale)
-    s.position.copy(SUN_DIR).multiplyScalar(3200)
     sunGroup.add(s)
   }
+  sunGroup.position.copy(SUN_DIR).multiplyScalar(3200)
   sunGroup.renderOrder = 2
   scene.add(sunGroup)
 
@@ -388,13 +396,24 @@ export function buildWorld(scene, renderer) {
   /* ================================================================ */
   const blockTypeAt = (bx, bz) => {
     const x = blockCenter(bx), z = blockCenter(bz)
-    if (bx === 3 && bz === 2) return 'landmark'
-    if (bx === 4 && (bz === 3 || bz === 4 || bz === 5)) return 'park'
-    if (bx === 8) return 'beach'
-    if (bx <= 2 && bz >= 4) return 'residential'
-    if (bz >= 7) return 'industrial'
-    const dx = x + 120, dz = z + 210
-    if (Math.sqrt(dx * dx + dz * dz) < 285) return 'downtown'
+    // signature districts and landmark lots
+    if (bx === GRID - 1) return 'beach'
+    if (bx === 9 && bz === 3) return 'burj'
+    if (bx === 5 && bz === 9) return 'eiffel'
+    if (bx === 8 && bz === 8) return 'hospital'
+    if (bx === 7 && bz === 9) return 'mcdonalds'
+    if (bx === 10 && bz === 7) return 'mcdonalds'
+    if (bx === 1 && bz === 10) return 'poolcluster'
+    if (bx === 2 && bz === 8) return 'housecluster'
+    if (bx === 3 && bz === 6) return 'doorhouse'
+    if (bx === 4 && bz === 9) return 'basement'
+    if (bx === 6 && bz === 6) return 'park'
+    if (bx === 6 && bz === 7) return 'pool'
+    // broad zoning
+    if (bx <= 3 && bz >= 6) return 'residential'
+    if (bz >= GRID - 2) return 'industrial'
+    const dx = x - blockCenter(9), dz = z - blockCenter(3)
+    if (Math.sqrt(dx * dx + dz * dz) < 330) return 'downtown'
     return 'commercial'
   }
 
@@ -425,6 +444,15 @@ export function buildWorld(scene, renderer) {
       else if (type === 'residential') buildResidential(cx, cz)
       else if (type === 'industrial') buildIndustrial(cx, cz)
       else if (type === 'beach') buildBeachBlock(cx, cz)
+      else if (type === 'burj') buildBurj(cx, cz)
+      else if (type === 'eiffel') buildEiffel(cx, cz)
+      else if (type === 'hospital') buildHospital(cx, cz)
+      else if (type === 'mcdonalds') buildMcDonalds(cx, cz)
+      else if (type === 'poolcluster') buildPoolCluster(cx, cz)
+      else if (type === 'pool') buildPoolHouse(cx, cz)
+      else if (type === 'housecluster') buildHouseCluster(cx, cz)
+      else if (type === 'doorhouse') buildDoorHouse(cx, cz)
+      else if (type === 'basement') buildBasementHouse(cx, cz)
       else buildCommercial(cx, cz, type, bx, bz)
     }
   }
@@ -682,6 +710,429 @@ export function buildWorld(scene, renderer) {
     }
   }
 
+  /* ---------------- signature landmarks ---------------- */
+  function buildBurj(cx, cz) {
+    lots.concrete.push(groundPlane(88, 88, cx, cz, 0.168, 8))
+    const baseW = 52, baseH = 16
+    const base = facadeBox(baseW, baseH, baseW, 0xc8d4dc, 10, 10)
+    base.translate(cx, baseH / 2 + 0.16, cz)
+    facade.office.push(base)
+    let y = baseH, w = 42
+    for (let i = 0; i < 9; i++) {
+      const h = i < 3 ? 27 : 21 - i * 1.1
+      const g = facadeBox(w, h, w, 0xd6e2ea, 12, 10.5)
+      g.translate(cx, y + h / 2 + 0.16, cz)
+      facade.glass.push(g)
+      detail.metal.push(box(w + 1.2, 0.35, w + 1.2, 0xc3d2dc, cx, y + h + 0.16, cz))
+      y += h
+      w *= 0.885
+    }
+    detail.metal.push(cyl(0.45, 2.1, 44, 8, 0xbfd0dc, cx, y + 22, cz))
+    detail.metal.push(sphere(1.2, 0xffd36a, cx, y + 45, cz, 8))
+    addCollider(cx, cz, baseW, baseW, y + 8)
+    // lobby sign + plaza palms
+    addSignPlane('BURJ KHALIFA', cx, 7.2, cz + baseW / 2 + 0.12, 0, 18, 3.2, '#0c1824', '#ffe6a0')
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2
+      palmSpots.push({ x: cx + Math.cos(a) * 39, z: cz + Math.sin(a) * 39, s: 0.95 })
+    }
+    for (let i = 0; i < 26; i++) litWindows.push({ x: cx + rand(-18, 18), y: rand(18, y), z: cz + rand(-18, 18) })
+  }
+
+  function buildEiffel(cx, cz) {
+    lots.concrete.push(groundPlane(86, 86, cx, cz, 0.168, 8))
+    const iron = 0x6d4a33
+    // four stepped legs
+    for (const [ox, oz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      for (let s = 0; s < 5; s++) {
+        const off = 17 - s * 2.9
+        detail.metal.push(box(2.5, 10, 2.5, iron, cx + ox * off, s * 10 + 5.16, cz + oz * off))
+        detail.metal.push(box(1.2, 0.5, 1.2, 0x8a654a, cx + ox * (off - 1.2), s * 10 + 10.1, cz + oz * (off - 1.2)))
+      }
+      // curved-ish leg lean upper section
+      for (let s = 0; s < 4; s++) {
+        const off = 3.5 - s * 0.55
+        detail.metal.push(box(1.4, 10, 1.4, iron, cx + ox * off, 55 + s * 10, cz + oz * off))
+      }
+      detail.metal.push(box(0.7, 26, 0.7, iron, cx + ox * 1.1, 118, cz + oz * 1.1))
+    }
+    // horizontal braces and platforms
+    for (let s = 0; s < 5; s++) {
+      const off = 17 - s * 2.9
+      detail.metal.push(box(off * 2, 0.5, 0.5, iron, cx, s * 10 + 2.2, cz - off))
+      detail.metal.push(box(off * 2, 0.5, 0.5, iron, cx, s * 10 + 2.2, cz + off))
+      detail.metal.push(box(0.5, 0.5, off * 2, iron, cx - off, s * 10 + 2.2, cz))
+      detail.metal.push(box(0.5, 0.5, off * 2, iron, cx + off, s * 10 + 2.2, cz))
+    }
+    detail.trim.push(box(30, 1.5, 30, 0x8a6a4a, cx, 50.5, cz))
+    detail.trim.push(box(18, 1.4, 18, 0x8a6a4a, cx, 92.5, cz))
+    detail.trim.push(box(9, 1.2, 9, 0x8a6a4a, cx, 116.5, cz))
+    detail.metal.push(cyl(0.2, 0.6, 22, 6, 0x8a654a, cx, 139, cz))
+    detail.metal.push(sphere(0.9, 0xffd36a, cx, 150.5, cz, 8))
+    addCollider(cx, cz, 44, 44, 150)
+    addSignPlane('TOUR EIFFEL', cx, 6.5, cz + 42, 0, 16, 3, '#1a120b', '#ffe0a0')
+    // gardens
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2
+      treeSpots.push({ x: cx + Math.cos(a) * 38, z: cz + Math.sin(a) * 38, s: rand(0.8, 1.2) })
+    }
+  }
+
+  function buildHospital(cx, cz) {
+    lots.concrete.push(groundPlane(84, 84, cx, cz, 0.168, 8))
+    const w = 36, d = 26, h = 22
+    const g = facadeBox(w, h, d, 0xe8ecec, 12, 12)
+    g.translate(cx, h / 2 + 0.16, cz)
+    facade.office.push(g)
+    detail.roof.push(box(w + 1, 0.8, d + 1, 0xb9bebc, cx, h + 0.16, cz))
+    // red cross on the street facade
+    const crossMat = new THREE.MeshStandardMaterial({ color: 0xd42a2a, emissive: 0x7a0d0d, emissiveIntensity: 0.35, roughness: 0.6 })
+    for (const [cw, ch] of [[7, 2.1], [2.1, 7]]) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(cw, ch, 0.3), crossMat)
+      m.position.set(cx, 16.5, cz + d / 2 + 0.18)
+      m.castShadow = true
+      scene.add(m)
+    }
+    // entrance canopy
+    detail.trim.push(box(16, 0.45, 7, 0xd8dedd, cx, 4.4, cz + d / 2 + 3.4))
+    detail.trim.push(box(0.5, 4.4, 0.5, 0xc2c8c6, cx - 7, 2.2, cz + d / 2 + 6.5))
+    detail.trim.push(box(0.5, 4.4, 0.5, 0xc2c8c6, cx + 7, 2.2, cz + d / 2 + 6.5))
+    addSignPlane('BROKER HOSPITAL', cx, 5.5, cz + d / 2 + 0.12, 0, 20, 3, '#1a2226', '#ff6b6b')
+    // helipad
+    const pad = new THREE.Mesh(new THREE.CircleGeometry(8, 28), new THREE.MeshStandardMaterial({ color: 0x4d5557, roughness: 0.9 }))
+    pad.rotation.x = -Math.PI / 2
+    pad.position.set(cx + 2, h + 0.62, cz - 2)
+    scene.add(pad)
+    detail.trim.push(box(4.5, 0.12, 1.1, 0xf2f2f2, cx + 2, h + 0.7, cz - 2))
+    detail.trim.push(box(1.1, 0.12, 4.5, 0xf2f2f2, cx + 2, h + 0.7, cz - 2))
+    // ambulance parked by the entrance
+    parkedCars.push({ type: 'van', x: cx + 20, z: cz + 30, heading: Math.PI, color: 0xf2f2f2 })
+    detail.trim.push(box(0.5, 2.2, 1.2, 0xd42a2a, cx + 20, 1.8, cz + 30))
+    detail.trim.push(box(1.2, 2.2, 0.5, 0xd42a2a, cx + 20, 1.8, cz + 30))
+    for (let i = 0; i < 6; i++) treeSpots.push({ x: cx - 30 + i * 12, z: cz + 38, s: 0.9 })
+  }
+
+  function buildMcDonalds(cx, cz) {
+    lots.concrete.push(groundPlane(84, 84, cx, cz, 0.168, 8))
+    const w = 30, d = 20, h = 9
+    const g = facadeBox(w, h, d, 0xd8c9a8, 12, 12)
+    g.translate(cx, h / 2 + 0.16, cz)
+    facade.office.push(g)
+    // glass front
+    const glass = facadeBox(w - 8, 5.4, 0.5, 0x8fc4d8, 9, 9)
+    glass.translate(cx, 3.1, cz + d / 2 + 0.18)
+    facade.glass.push(glass)
+    detail.roof.push(box(w + 2, 0.9, d + 2, 0xb8352c, cx, h + 0.16, cz))
+    // golden arches
+    const archMat = new THREE.MeshStandardMaterial({ color: 0xffc21a, emissive: 0x6a4400, emissiveIntensity: 0.5, metalness: 0.55, roughness: 0.25 })
+    for (const ox of [-4.2, 4.2]) {
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(5.6, 0.62, 8, 24, Math.PI), archMat)
+      arch.position.set(cx + ox, h + 2.2, cz + d / 2 + 1.2)
+      arch.castShadow = true
+      scene.add(arch)
+    }
+    detail.metal.push(box(1.1, 6.4, 1.1, 0x8a8f94, cx, h + 3.2, cz + d / 2 + 1.2))
+    addSignPlane("McDONALD'S", cx, 6.4, cz + d / 2 + 0.38, 0, 17, 2.6, '#201512', '#ffd34a')
+    // sliding entrance doors
+    addDoor(cx - 1.3, cz + d / 2 + 0.5, 0, { w: 2.4, h: 3.2, slide: true, glass: true })
+    addDoor(cx + 1.3, cz + d / 2 + 0.5, 0, { w: 2.4, h: 3.2, slide: true, glass: true })
+    // drive-thru lane + menu board
+    lots.concrete.push(groundPlane(30, 9, cx + 24, cz + 18, 0.178, 6))
+    detail.trim.push(box(0.5, 3.2, 0.5, 0x8a8f94, cx + 34, 1.6, cz + 20))
+    addSignPlane('DRIVE-THRU', cx + 34, 3.4, cz + 20, Math.PI / 2, 7, 2.2, '#201512', '#ffd34a')
+    // tables outside
+    for (let i = 0; i < 3; i++) {
+      detail.trim.push(cyl(0.9, 0.9, 0.18, 10, 0xe8e2d2, cx - 10 + i * 8, 1.35, cz + 28))
+      detail.trim.push(cyl(0.15, 0.15, 1.2, 6, 0x6a6f73, cx - 10 + i * 8, 0.75, cz + 28))
+    }
+    addCollider(cx, cz, w, d, h)
+  }
+
+  function buildPool(cx, cz, w, d, ox = 0, oz = 0) {
+    const x = cx + ox, z = cz + oz
+    lots.wood.push(groundPlane(w + 10, d + 10, x, z, 0.19, 5))
+    const water = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, d),
+      new THREE.MeshStandardMaterial({ color: 0x2fa8c4, roughness: 0.08, metalness: 0.35, transparent: true, opacity: 0.92 })
+    )
+    water.rotation.x = -Math.PI / 2
+    water.position.set(x, 0.24, z)
+    scene.add(water)
+    // coping
+    detail.trim.push(box(w + 1.2, 0.28, 0.6, 0xe8e2d2, x, 0.22, z - d / 2 - 0.3))
+    detail.trim.push(box(w + 1.2, 0.28, 0.6, 0xe8e2d2, x, 0.22, z + d / 2 + 0.3))
+    detail.trim.push(box(0.6, 0.28, d + 1.2, 0xe8e2d2, x - w / 2 - 0.3, 0.22, z))
+    detail.trim.push(box(0.6, 0.28, d + 1.2, 0xe8e2d2, x + w / 2 + 0.3, 0.22, z))
+    // loungers
+    for (let i = 0; i < 3; i++) {
+      detail.trim.push(box(1.4, 0.25, 3.2, 0xf0ece0, x - w / 2 + 2 + i * 4.2, 0.55, z - d / 2 - 2.4))
+      detail.trim.push(box(1.4, 0.25, 3.2, 0xf0ece0, x - w / 2 + 2 + i * 4.2, 0.55, z + d / 2 + 2.4))
+    }
+    umbrellas.push({ x: x + w / 2 - 3, z: z - d / 2 - 2, c: 0xe8b53a })
+    umbrellas.push({ x: x - w / 2 + 2, z: z + d / 2 + 2, c: 0x2f7fc1 })
+  }
+
+  function buildPoolHouse(cx, cz) {
+    lots.grass.push(groundPlane(84, 84, cx, cz, 0.17, 8))
+    const hx = cx - 18, hz = cz - 14
+    const w = 22, d = 14, h = 6.4
+    const body = facadeBox(w, h, d, 0xe2ddd0, 10, 10)
+    body.translate(hx, h / 2 + 0.16, hz)
+    facade.residential.push(body)
+    detail.roof.push(box(w + 1.6, 0.5, d + 1.6, 0x6e6a61, hx, h + 0.16, hz))
+    // glass wall facing the pool
+    const gl = facadeBox(w - 3, 4.2, 0.35, 0x9ed0dd, 9, 9)
+    gl.translate(hx, 2.4, hz + d / 2 + 0.2)
+    facade.glass.push(gl)
+    addCollider(hx, hz, w, d, h)
+    buildPool(cx, cz, 24, 12, 14, 10)
+    // pergola
+    for (const [ox, oz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      detail.trim.push(box(0.35, 3.2, 0.35, 0xe8e2d2, hx + 14 + ox * 6, 1.7, hz + 18 + oz * 5))
+    }
+    detail.roof.push(box(14, 0.3, 12, 0xb43a30, hx + 14, 3.4, hz + 18))
+    for (let i = 0; i < 7; i++) palmSpots.push({ x: cx + rand(-38, 38), z: cz + rand(-38, 38), s: rand(0.8, 1.2) })
+    if (rng() > 0.4) addFence(cx, cz, 66, 66)
+  }
+
+  function buildPoolCluster(cx, cz) {
+    lots.grass.push(groundPlane(84, 84, cx, cz, 0.17, 8))
+    buildPool(cx, cz, 26, 16)
+    const houses = [[-28, -24, 0], [28, -24, Math.PI], [0, 28, Math.PI]]
+    for (const [ox, oz, ry] of houses) {
+      const hx = cx + ox, hz = cz + oz
+      const w = 18, d = 12, h = 5.8
+      const body = facadeBox(w, h, d, pick(PALETTES.residential), 10, 10)
+      body.rotateY(ry)
+      body.translate(hx, h / 2 + 0.16, hz)
+      facade.residential.push(body)
+      const roof = gableRoof(w + 1.6, d + 1.6, 3, pick([0x6b5544, 0x7a4c3d, 0x555b5e]), 0, 0, 0)
+      if (ry) roof.rotateY(ry)
+      roof.translate(hx, h + 0.16, hz)
+      detail.roof.push(roof)
+      addCollider(hx, hz, w, d, h + 3)
+      detail.trim.push(box(1.2, 2.2, 0.18, 0x4a3324, hx, 1.26, hz + d / 2 + 0.02))
+    }
+    for (let i = 0; i < 10; i++) palmSpots.push({ x: cx + rand(-38, 38), z: cz + rand(-38, 38), s: rand(0.8, 1.3) })
+  }
+
+  function buildHouseCluster(cx, cz) {
+    lots.grass.push(groundPlane(84, 84, cx, cz, 0.17, 8))
+    const ring = [[-28, -26, 0], [0, -30, 0], [28, -26, 0], [-30, 14, Math.PI / 2], [30, 14, -Math.PI / 2], [0, 28, Math.PI]]
+    for (const [ox, oz, ry] of ring) {
+      addHouse(cx + ox, cz + oz, ry)
+    }
+    lots.concrete.push(groundPlane(70, 8, cx, cz, 0.178, 6))
+    for (let i = 0; i < 8; i++) treeSpots.push({ x: cx + rand(-40, 40), z: cz + rand(-40, 40), s: rand(0.8, 1.2) })
+  }
+
+  function buildDoorHouse(cx, cz) {
+    lots.grass.push(groundPlane(84, 84, cx, cz, 0.17, 8))
+    const w = 18, d = 14, h = 6.6
+    const body = facadeBox(w, h, d, 0xd8c7a8, 10, 10)
+    body.translate(cx, h / 2 + 0.16, cz)
+    facade.residential.push(body)
+    const roof = gableRoof(w + 1.8, d + 1.8, 3.6, 0x6b5544, 0, 0, 0)
+    roof.translate(cx, h + 0.16, cz)
+    detail.roof.push(roof)
+    // porch
+    detail.trim.push(box(9, 0.4, 5, 0xc9b894, cx, 1.0, cz + d / 2 + 2.5))
+    for (const ox of [-4, 4]) detail.trim.push(box(0.35, 3, 0.35, 0xe8e2d2, cx + ox, 2.4, cz + d / 2 + 4.8))
+    detail.roof.push(box(10, 0.35, 6, 0x7a4c3d, cx, 4.2, cz + d / 2 + 2.5))
+    // working front door
+    addDoor(cx, cz + d / 2 + 0.18, 0, { w: 1.7, h: 2.6, wood: true })
+    // walkway, mailbox, fence
+    lots.concrete.push(groundPlane(3.2, 16, cx, cz + d / 2 + 12, 0.178, 5))
+    detail.trim.push(box(0.22, 1.3, 0.22, 0x4a3a2c, cx + 5, 0.8, cz + d / 2 + 12))
+    detail.trim.push(box(1.2, 0.9, 0.8, 0x8a3a2c, cx + 5, 1.6, cz + d / 2 + 12))
+    addFence(cx, cz, 50, 50)
+    addCollider(cx, cz, w, d, h + 3)
+    for (let i = 0; i < 5; i++) treeSpots.push({ x: cx + rand(-36, 36), z: cz + rand(-36, 36), s: rand(0.8, 1.2) })
+  }
+
+  function buildBasementHouse(cx, cz) {
+    lots.grass.push(groundPlane(84, 84, cx, cz, 0.17, 8))
+    const w = 20, d = 15
+    // raised plinth with an exposed walk-out basement level
+    const plinth = facadeBox(w + 3, 2.8, d + 3, 0x9a9184, 9, 9)
+    plinth.translate(cx, 1.4 + 0.16, cz)
+    facade.office.push(plinth)
+    // dark basement windows and a door at grade
+    for (let i = 0; i < 4; i++) {
+      detail.metal.push(box(2.2, 1.5, 0.22, 0x24313a, cx - 7 + i * 4.6, 1.7, cz + (d + 3) / 2 + 0.14))
+    }
+    addDoor(cx + 6.4, cz + (d + 3) / 2 + 0.22, 0, { w: 1.4, h: 2.2, wood: true, y: 0.2 })
+    // upper house
+    const body = facadeBox(w, 4.6, d, 0xd3c4a6, 10, 10)
+    body.translate(cx, 2.8 + 2.3 + 0.16, cz)
+    facade.residential.push(body)
+    const roof = gableRoof(w + 1.8, d + 1.8, 3.4, 0x6b5544, 0, 0, 0)
+    roof.translate(cx, 7.4 + 0.16, cz)
+    detail.roof.push(roof)
+    // stairs up to the main level
+    for (let i = 0; i < 7; i++) {
+      detail.trim.push(box(4.4, 0.4, 1.1, 0xb8ae9e, cx - 2, 0.35 + i * 0.36, cz + (d + 3) / 2 + 1.8 + i * 0.95))
+    }
+    detail.trim.push(box(4.6, 0.9, 0.16, 0x6a5a44, cx - 4.3, 3.4, cz + (d + 3) / 2 + 8))
+    detail.trim.push(box(4.6, 0.9, 0.16, 0x6a5a44, cx + 0.3, 3.4, cz + (d + 3) / 2 + 8))
+    addCollider(cx, cz, w + 3, d + 3, 10)
+    for (let i = 0; i < 6; i++) treeSpots.push({ x: cx + rand(-38, 38), z: cz + rand(-38, 38), s: rand(0.8, 1.2) })
+  }
+
+  /* ---------------- doors, signs, boats ---------------- */
+  const woodDoorMat = new THREE.MeshStandardMaterial({ color: 0x5a3b24, roughness: 0.78 })
+  const glassDoorMat = new THREE.MeshPhysicalMaterial({ color: 0x9fd4e0, roughness: 0.08, metalness: 0.1, transmission: 0.35, transparent: true, opacity: 0.75 })
+  function addDoor(x, z, ry, opts = {}) {
+    const w = opts.w ?? 1.6, h = opts.h ?? 2.4
+    const pivot = new THREE.Group()
+    pivot.position.set(x, opts.y ?? 0.17, z)
+    pivot.rotation.y = ry
+    const mat = opts.glass ? glassDoorMat : woodDoorMat
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.14), mat)
+    panel.castShadow = true
+    if (opts.slide) panel.position.set(0, h / 2, 0)
+    else panel.position.set(w / 2, h / 2, 0)
+    pivot.add(panel)
+    scene.add(pivot)
+    doors.push({ pivot, panel, baseRy: ry, baseX: panel.position.x, slide: !!opts.slide, open: 0, target: 0 })
+    return pivot
+  }
+
+  function addSignPlane(text, x, y, z, ry, w, h, bg, fg) {
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshStandardMaterial({ map: signTexture(text, bg, fg), roughness: 0.55, metalness: 0.1 })
+    )
+    m.position.set(x, y, z)
+    m.rotation.y = ry
+    signMeshes.push(m)
+    return m
+  }
+
+  function buildTitanic(x, z) {
+    const ship = new THREE.Group()
+    const black = new THREE.MeshStandardMaterial({ color: 0x14181c, roughness: 0.55, metalness: 0.35 })
+    const white = new THREE.MeshStandardMaterial({ color: 0xf0ece0, roughness: 0.6, metalness: 0.08 })
+    const buff = new THREE.MeshStandardMaterial({ color: 0xd8a85a, roughness: 0.65 })
+    const red = new THREE.MeshStandardMaterial({ color: 0x8a2a24, roughness: 0.7 })
+    const add = (geo, mat, px, py, pz, rx = 0, ry = 0, rz = 0) => {
+      const m = new THREE.Mesh(geo, mat)
+      m.position.set(px, py, pz)
+      m.rotation.set(rx, ry, rz)
+      m.castShadow = true
+      m.receiveShadow = true
+      ship.add(m)
+      return m
+    }
+    // hull: long black body with a white upper strake and a pointed bow
+    add(new THREE.BoxGeometry(26, 8, 138), black, 0, 3.4, 0)
+    add(new THREE.BoxGeometry(26.4, 3.2, 136), white, 0, 8.6, 0)
+    add(new THREE.BoxGeometry(26.6, 0.7, 136), red, 0, 1.2, 0)
+    const bow = add(new THREE.ConeGeometry(13, 28, 4), black, 0, 3.4, 82, Math.PI / 2, Math.PI / 4, 0)
+    bow.scale.set(1, 1, 0.55)
+    add(new THREE.BoxGeometry(26, 1.2, 12), white, 0, 10.8, -62)
+    // superstructure decks
+    for (let i = 0; i < 4; i++) {
+      const len = 92 - i * 12
+      add(new THREE.BoxGeometry(20 - i * 1.4, 2.6, len), white, 0, 11.6 + i * 2.6, -6)
+    }
+    // four funnels
+    for (let i = 0; i < 4; i++) {
+      const fz = -34 + i * 22
+      add(new THREE.CylinderGeometry(3.4, 3.7, 15, 14), buff, 0, 24.5, fz, 0.1, 0, 0)
+      add(new THREE.CylinderGeometry(3.55, 3.55, 2.2, 14), black, 0, 31, fz)
+    }
+    // masts
+    add(new THREE.CylinderGeometry(0.18, 0.28, 24, 6), white, 0, 25, -54)
+    add(new THREE.CylinderGeometry(0.18, 0.28, 20, 6), white, 0, 23, 42)
+    // lifeboats
+    for (let i = 0; i < 8; i++) {
+      add(new THREE.BoxGeometry(2.2, 1.1, 4.4), white, i % 2 ? 10.4 : -10.4, 14.5, -40 + i * 11)
+    }
+    // lit portholes
+    const litMat = new THREE.MeshBasicMaterial({ color: 0xffd58a })
+    for (let i = 0; i < 46; i++) {
+      add(new THREE.BoxGeometry(0.55, 0.55, 0.1), litMat, i % 2 ? 13.2 : -13.2, 6.2 + (i % 3) * 1.5, -62 + (i * 2.7) % 124)
+    }
+    // name boards
+    const nameMat = new THREE.MeshStandardMaterial({ map: signTexture('TITANIC', '#14181c', '#f4ead0'), roughness: 0.6 })
+    for (const side of [-1, 1]) {
+      const nm = new THREE.Mesh(new THREE.PlaneGeometry(13, 2.4), nameMat)
+      nm.position.set(side * 13.4, 7.6, -48)
+      nm.rotation.y = side * Math.PI / 2
+      ship.add(nm)
+    }
+    ship.position.set(x, -0.6, z)
+    ship.rotation.y = Math.PI * 0.5
+    scene.add(ship)
+    return ship
+  }
+
+  function addBoat(x, z, ry, color, scale = 1) {
+    const g = new THREE.Group()
+    const hullMat = new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.25 })
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf2efe6, roughness: 0.55 })
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x2a3036, roughness: 0.6 })
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.5, 11), hullMat)
+    hull.position.y = 0.75
+    hull.castShadow = true
+    g.add(hull)
+    const bow = new THREE.Mesh(new THREE.ConeGeometry(2.3, 4, 4), hullMat)
+    bow.rotation.x = Math.PI / 2
+    bow.position.set(0, 0.75, 7.2)
+    bow.scale.y = 0.55
+    g.add(bow)
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.25, 10), whiteMat)
+    deck.position.y = 1.6
+    g.add(deck)
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(3, 1.6, 3.6), whiteMat)
+    cabin.position.set(0, 2.4, -1.4)
+    cabin.castShadow = true
+    g.add(cabin)
+    const windscreen = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.9, 0.15), darkMat)
+    windscreen.position.set(0, 2.7, 0.42)
+    g.add(windscreen)
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 5.5, 6), darkMat)
+    mast.position.set(0, 4.8, 1.8)
+    g.add(mast)
+    // an NPC aboard every boat
+    const npc = new THREE.Group()
+    const shirt = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.5, 4, 8), new THREE.MeshStandardMaterial({ color: pick([0xd94a3d, 0x2f6fb0, 0xe8d8b0, 0x3a8a5a]), roughness: 0.85 }))
+    shirt.position.y = 2.5
+    npc.add(shirt)
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), new THREE.MeshStandardMaterial({ color: 0xd8a97e, roughness: 0.75 }))
+    head.position.y = 3.0
+    npc.add(head)
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.34, 4, 6), new THREE.MeshStandardMaterial({ color: 0xd8a97e, roughness: 0.75 }))
+    arm.position.set(0.32, 2.72, 0)
+    arm.rotation.z = -0.8
+    npc.add(arm)
+    npc.position.set(0, 0.4, 2.4)
+    g.add(npc)
+    g.position.set(x, 0.1, z)
+    g.rotation.y = ry
+    g.scale.setScalar(scale)
+    scene.add(g)
+    boats.push({ g, baseY: 0.1, phase: rand(0, Math.PI * 2), arm })
+    return g
+  }
+
+  function buildMarina(x, z) {
+    // dock finger
+    lots.wood.push(groundPlane(58, 9, x + 20, z, 0.65, 5))
+    for (let i = 0; i < 8; i++) {
+      for (const oz of [-3.6, 3.6]) {
+        detail.trim.push(cyl(0.28, 0.34, 5.6, 6, 0x6d5334, x - 8 + i * 8, -1.8, z + oz))
+      }
+    }
+    for (let i = 0; i < 8; i++) detail.trim.push(box(0.16, 1.0, 0.16, 0xe0d8c6, x - 8 + i * 8, 1.4, z - 4.4))
+    const boatColors = [0x2f6fb0, 0xc23a30, 0xf2efe6, 0x2f8a72]
+    for (let i = 0; i < 4; i++) {
+      addBoat(x + 8 + (i % 2) * 18, z + (i < 2 ? -14 : 14) + (i % 2) * 4, i < 2 ? 0.08 : Math.PI + 0.08, boatColors[i], 0.95 + i * 0.03)
+    }
+    addSignPlane('MARINA', x + 12, 4.2, z - 4.8, Math.PI, 9, 2, '#10242c', '#ffe08a')
+  }
+
   function buildPark(cx, cz, bx, bz) {    // pond
     if (bx === 4 && bz === 4) {
       const pond = new THREE.Mesh(
@@ -719,30 +1170,30 @@ export function buildWorld(scene, renderer) {
   // boardwalk
   lots.wood.push(groundPlane(14, CITY_HALF * 2, CITY_HALF + 7, 0, 0.2, 5))
   // parking lot at spawn
-  lots.concrete.push(groundPlane(80, 80, 588, 138, 0.19, 6))
+  lots.concrete.push(groundPlane(80, 80, B(588), 138, 0.19, 6))
   for (let i = 0; i < 4; i++) {
-    markWhite.push(flatRect(0.18, 7, 552 + i * 10, 168, 0.2, 0xe8e8e0))
+    markWhite.push(flatRect(0.18, 7, B(552 + i * 10), 168, 0.2, 0xe8e8e0))
   }
   // curb around lot
-  detail.trim.push(box(80, 0.28, 0.6, 0xb6b2a8, 588, 0.16, 98))
-  detail.trim.push(box(80, 0.28, 0.6, 0xb6b2a8, 588, 0.16, 178))
-  detail.trim.push(box(0.6, 0.28, 80, 0xb6b2a8, 548, 0.16, 138))
-  detail.trim.push(box(0.6, 0.28, 80, 0xb6b2a8, 628, 0.16, 138))
+  detail.trim.push(box(80, 0.28, 0.6, 0xb6b2a8, B(588), 0.16, 98))
+  detail.trim.push(box(80, 0.28, 0.6, 0xb6b2a8, B(588), 0.16, 178))
+  detail.trim.push(box(0.6, 0.28, 80, 0xb6b2a8, B(548), 0.16, 138))
+  detail.trim.push(box(0.6, 0.28, 80, 0xb6b2a8, B(628), 0.16, 138))
 
   // beachfront kiosk and boardwalk seating beside the spawn lot
-  detail.trim.push(box(8.4, 3.2, 5.2, 0x2f6f6a, 612, 1.78, 112))
-  detail.trim.push(box(9.2, 0.34, 0.3, 0xe8e2d2, 612, 3.16, 114.7))
-  detail.roof.push(box(9.8, 0.42, 6.4, 0xb43a30, 612, 3.62, 112))
+  detail.trim.push(box(8.4, 3.2, 5.2, 0x2f6f6a, B(612), 1.78, 112))
+  detail.trim.push(box(9.2, 0.34, 0.3, 0xe8e2d2, B(612), 3.16, 114.7))
+  detail.roof.push(box(9.8, 0.42, 6.4, 0xb43a30, B(612), 3.62, 112))
   const kioskSign = new THREE.Mesh(
     new THREE.PlaneGeometry(6.2, 1.3),
     new THREE.MeshStandardMaterial({ map: signTexture('HOVE BEACH', '#123039', '#ffe08a'), roughness: 0.62 })
   )
-  kioskSign.position.set(612, 2.85, 114.68)
+  kioskSign.position.set(B(612), 2.85, 114.68)
   signMeshes.push(kioskSign)
-  benchSpots.push({ x: 552, z: 118, r: 0 })
-  benchSpots.push({ x: 552, z: 158, r: 0 })
-  benchSpots.push({ x: 624, z: 118, r: Math.PI })
-  benchSpots.push({ x: 624, z: 158, r: Math.PI })
+  benchSpots.push({ x: B(552), z: 118, r: 0 })
+  benchSpots.push({ x: B(552), z: 158, r: 0 })
+  benchSpots.push({ x: B(624), z: 118, r: Math.PI })
+  benchSpots.push({ x: B(624), z: 158, r: Math.PI })
 
   // palm clusters on beach
   const clusterCenters = [
@@ -752,34 +1203,38 @@ export function buildWorld(scene, renderer) {
   for (const [px, pz] of clusterCenters) {
     const n = 3 + Math.floor(rng() * 5)
     for (let i = 0; i < n; i++) {
-      palmSpots.push({ x: px + rand(-15, 15), z: pz + rand(-15, 15), s: rand(0.85, 1.35) })
+      palmSpots.push({ x: B(px) + rand(-15, 15), z: pz + rand(-15, 15), s: rand(0.85, 1.35) })
     }
   }
   for (let i = 0; i < 26; i++) {
-    palmSpots.push({ x: rand(552, 735), z: rand(-510, 510), s: rand(0.7, 1.4) })
+    palmSpots.push({ x: rand(B(552), B(735)), z: rand(-CITY_HALF + 20, CITY_HALF - 20), s: rand(0.7, 1.4) })
   }
   // street palms along boulevard
   for (let z = -CITY_HALF + 20; z < CITY_HALF - 20; z += 42) {
-    palmSpots.push({ x: 543, z, s: rand(0.8, 1.1) })
-    palmSpots.push({ x: 627, z: z + 21, s: rand(0.8, 1.1) })
+    palmSpots.push({ x: B(543), z, s: rand(0.8, 1.1) })
+    palmSpots.push({ x: B(627), z: z + 21, s: rand(0.8, 1.1) })
   }
 
   // umbrellas and towels
   for (let i = 0; i < 26; i++) {
-    const x = rand(645, 735), z = rand(-490, 490)
+    const x = rand(B(645), B(735)), z = rand(-CITY_HALF + 40, CITY_HALF - 40)
     umbrellas.push({ x, z, c: pick([0xd94a3d, 0x2f7fc1, 0xe8b53a, 0x3aa06a, 0xd76fa8]) })
     if (rng() > 0.4) towels.push({ x: x + rand(-2, 2), z: z + rand(1, 4), c: pick([0xe8e0c8, 0xd94a3d, 0x2f7fc1, 0xe8b53a]) })
   }
   for (let i = 0; i < 8; i++) {
-    const x = rand(640, 730), z = rand(-480, 480)
+    const x = rand(B(640), B(730)), z = rand(-CITY_HALF + 40, CITY_HALF - 40)
     hydrantSpots.push({ x, z })
   }
   // lifeguard tower
-  addLifeguard(690, 300)
+  addLifeguard(B(690), 300)
   // pier + ferris wheel
-  const ferris = addPier(770, -170)
+  const ferris = addPier(B(770), -170)
   // lighthouse
-  addLighthouse(726, 452)
+  addLighthouse(B(726), 452)
+  // marina with four NPC-crewed boats
+  buildMarina(BEACH_END + 6, 250)
+  // the Titanic anchored offshore
+  buildTitanic(BEACH_END + 210, -260)
 
   function addLifeguard(x, z) {
     const legMat = 0xd9d5ca
@@ -918,13 +1373,13 @@ export function buildWorld(scene, renderer) {
     parkedCars.push({ type, x, z, heading, color: color ?? pick(carColors) })
   }
   // spawn hero car — bright red so it reads instantly against the sand and concrete
-  parkCar(561.5, 137.6, 4.2, 'sports', 0xc23a30)
-  parkCar(555, 147, 1.9, 'sedan', 0x2f4f7a)
-  parkCar(583, 151, 1.9, 'taxi', 0xe0b23a)
+  parkCar(B(561.5), 137.6, 4.2, 'sports', 0xc23a30)
+  parkCar(B(555), 147, 1.9, 'sedan', 0x2f4f7a)
+  parkCar(B(583), 151, 1.9, 'taxi', 0xe0b23a)
   // parking lot
-  for (let i = 0; i < 3; i++) parkCar(556 + i * 10, 162, Math.PI, pick(['sedan', 'sports', 'taxi']))
+  for (let i = 0; i < 3; i++) parkCar(B(556) + i * 10, 162, Math.PI, pick(['sedan', 'sports', 'taxi']))
   // street parking
-  for (let k = 0; k < 26; k++) {
+  for (let k = 0; k < 40; k++) {
     const i = Math.floor(rng() * (GRID + 1))
     const j = Math.floor(rng() * GRID)
     const side = rng() > 0.5 ? 1 : -1
@@ -932,7 +1387,7 @@ export function buildWorld(scene, renderer) {
     const z = blockCenter(j) + rand(-30, 30)
     parkCar(x, z, side > 0 ? Math.PI : 0, pick(types))
   }
-  for (let k = 0; k < 10; k++) {
+  for (let k = 0; k < 16; k++) {
     const i = Math.floor(rng() * GRID)
     const j = Math.floor(rng() * (GRID + 1))
     const side = rng() > 0.5 ? 1 : -1
@@ -1102,16 +1557,16 @@ export function buildWorld(scene, renderer) {
   /*  SPAWN                                                           */
   /* ================================================================ */
   const spawn = {
-    position: new THREE.Vector3(566, 0.17, 140),
+    position: new THREE.Vector3(B(566), 0.17, 140),
     yaw: 1.06,
-    car: { x: 561.5, z: 137.6, heading: 4.2 },
+    car: { x: B(561.5), z: 137.6, heading: 4.2 },
   }
 
   /* ---------------- collision helpers ---------------- */
   function groundHeightAt(x, z) {
     if (x > CITY_HALF + 4) {
-      if (x > 548 && x < 628 && z > 98 && z < 178) return 0.195
-      if (x < 548) return 0.205
+      if (x > B(548) && x < B(628) && z > 98 && z < 178) return 0.195
+      if (x < B(548)) return 0.205
       return 0.045
     }
     const bx = Math.floor((x - roadAt(0)) / PITCH)
