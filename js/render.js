@@ -34,20 +34,49 @@ export class Renderer {
     this.userZoomed = false;
     this.battleRing = 0;
 
-    this.landPath = new Path2D();
-    for (const lm of game.landmasses) {
-      const poly = lm.poly;
-      this.landPath.moveTo(poly[0][0], poly[0][1]);
-      for (let i = 1; i < poly.length; i++) this.landPath.lineTo(poly[i][0], poly[i][1]);
-      this.landPath.closePath();
+    this.provincesByPoly = new Map();
+    for (const p of game.provinces) {
+      if (!this.provincesByPoly.has(p.poly)) this.provincesByPoly.set(p.poly, []);
+      this.provincesByPoly.get(p.poly).push(p);
     }
-    this.landPaths = game.landmasses.map((lm) => {
+    this.polyRings = (game.world.polygons || []).map((p) => p.rings);
+    this.polyPaths = this.polyRings.map((rings) => {
       const path = new Path2D();
-      path.moveTo(lm.poly[0][0], lm.poly[0][1]);
-      for (let i = 1; i < lm.poly.length; i++) path.lineTo(lm.poly[i][0], lm.poly[i][1]);
-      path.closePath();
+      for (const ring of rings) {
+        if (!ring.length) continue;
+        path.moveTo(ring[0][0], ring[0][1]);
+        for (let i = 1; i < ring.length; i++) path.lineTo(ring[i][0], ring[i][1]);
+        path.closePath();
+      }
       return path;
     });
+    this.countryPaths = (game.world.countries || []).map((c) => {
+      const path = new Path2D();
+      for (const poly of c.polys) {
+        for (const ring of poly.rings) {
+          if (!ring.length) continue;
+          path.moveTo(ring[0][0], ring[0][1]);
+          for (let i = 1; i < ring.length; i++) path.lineTo(ring[i][0], ring[i][1]);
+          path.closePath();
+        }
+      }
+      return path;
+    });
+    this.landPath = new Path2D();
+    for (const rings of this.polyRings) {
+      for (const ring of rings) {
+        if (!ring.length) continue;
+        this.landPath.moveTo(ring[0][0], ring[0][1]);
+        for (let i = 1; i < ring.length; i++) this.landPath.lineTo(ring[i][0], ring[i][1]);
+        this.landPath.closePath();
+      }
+    }
+    this.coastPath = new Path2D();
+    for (const e of game.world.coastEdges || []) {
+      this.coastPath.moveTo(e.ax, e.ay);
+      this.coastPath.lineTo(e.bx, e.by);
+    }
+    this.borderEdges = game.world.borderEdges || [];
     this.provincePaths = game.provinces.map((p) => {
       const path = new Path2D();
       path.moveTo(p.cell[0][0], p.cell[0][1]);
@@ -60,6 +89,8 @@ export class Renderer {
     for (const p of game.provinces) {
       for (const l of p.links) {
         if (l.sea) continue;
+        // Cross-country edges come from the real border topology below.
+        if (game.provinces[l.id].country !== p.country) continue;
         const key = p.id < l.id ? `${p.id}|${l.id}` : `${l.id}|${p.id}`;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -82,6 +113,16 @@ export class Renderer {
     if (window.ResizeObserver) new ResizeObserver(() => this._resize()).observe(canvas);
   }
 
+  _inPoly(index, x, y) {
+    const rings = this.polyRings[index];
+    if (!rings || !rings.length) return false;
+    if (!pointInPoly(x, y, rings[0])) return false;
+    for (let i = 1; i < rings.length; i++) {
+      if (pointInPoly(x, y, rings[i])) return false;
+    }
+    return true;
+  }
+
   _makeDetails(p) {
     const marks = [];
     const kind = TERRAIN[p.terrain].detail;
@@ -92,6 +133,7 @@ export class Renderer {
       const x = p.cx + Math.cos(a) * r;
       const y = p.cy + Math.sin(a) * r * 0.8;
       if (!pointInPoly(x, y, p.cell)) continue;
+      if (!this._inPoly(p.poly, x, y)) continue;
       marks.push({ x, y, kind, s: 2.2 + hash2(p.id, i, 44) * 2.6 });
     }
     return marks;
@@ -151,10 +193,10 @@ export class Renderer {
 
   provinceAt(sx, sy) {
     const w = this.screenToWorld(sx, sy);
-    for (const lm of this.game.landmasses) {
-      if (!pointInPoly(w.x, w.y, lm.poly)) continue;
-      for (const p of this.game.provinces) {
-        if (p.landmass !== lm.index) continue;
+    for (let i = 0; i < this.polyRings.length; i++) {
+      if (!this._inPoly(i, w.x, w.y)) continue;
+      const list = this.provincesByPoly.get(i) || [];
+      for (const p of list) {
         if (pointInPoly(w.x, w.y, p.cell)) return p;
       }
     }
@@ -326,62 +368,69 @@ export class Renderer {
     const z = this.camera.zoom;
     ctx.save();
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(38,82,95,0.22)';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(38,82,95,0.20)';
     ctx.lineWidth = 34 / z;
-    ctx.stroke(this.landPath);
-    ctx.strokeStyle = 'rgba(64,118,130,0.18)';
+    ctx.stroke(this.coastPath);
+    ctx.strokeStyle = 'rgba(64,118,130,0.16)';
     ctx.lineWidth = 14 / z;
-    ctx.stroke(this.landPath);
-    ctx.strokeStyle = 'rgba(120,175,180,0.10)';
+    ctx.stroke(this.coastPath);
+    ctx.strokeStyle = 'rgba(120,175,180,0.09)';
     ctx.lineWidth = 3 / z;
-    ctx.stroke(this.landPath);
+    ctx.stroke(this.coastPath);
     ctx.restore();
   }
 
   _drawProvinces(ctx) {
     const z = this.camera.zoom;
     const game = this.game;
-    ctx.save();
-    ctx.clip(this.landPath);
-    for (const p of game.provinces) {
-      const path = this.provincePaths[p.id];
-      const base = this.baseColors[p.id];
-      ctx.fillStyle = base;
-      ctx.fill(path);
-      const n = game.nationById[p.owner];
-      if (n) {
-        ctx.globalAlpha = 0.62;
-        ctx.fillStyle = n.color;
+    for (let i = 0; i < this.polyPaths.length; i++) {
+      const list = this.provincesByPoly.get(i) || [];
+      if (!list.length) continue;
+      ctx.save();
+      ctx.clip(this.polyPaths[i], 'evenodd');
+      for (const p of list) {
+        const path = this.provincePaths[p.id];
+        const base = this.baseColors[p.id];
+        ctx.fillStyle = base;
         ctx.fill(path);
-        ctx.globalAlpha = 1;
-      }
-      if (p.devastation > 0) {
-        ctx.fillStyle = `rgba(12,8,6,${0.18 + p.devastation * 0.42})`;
-        ctx.fill(path);
-      }
-      if (p.occupation > 0 && p.occupier) {
-        const occ = game.nationById[p.occupier];
-        if (occ) {
-          ctx.save();
-          ctx.clip(path);
-          ctx.strokeStyle = rgba(occ.color, 0.32);
-          ctx.lineWidth = 2.2 / z;
-          const step = 12 / z;
-          for (let d = -40; d < 60; d += step) {
-            ctx.beginPath();
-            ctx.moveTo(p.cx + d, p.cy - 40);
-            ctx.lineTo(p.cx + d + 50, p.cy + 45);
-            ctx.stroke();
-          }
-          ctx.restore();
+        const n = game.nationById[p.owner];
+        if (n) {
+          ctx.globalAlpha = 0.72;
+          ctx.fillStyle = n.color;
+          ctx.fill(path);
+          ctx.globalAlpha = 1;
         }
+        if (p.devastation > 0) {
+          ctx.fillStyle = `rgba(12,8,6,${0.18 + p.devastation * 0.42})`;
+          ctx.fill(path);
+        }
+        if (p.occupation > 0 && p.occupier) {
+          const occ = game.nationById[p.occupier];
+          if (occ) {
+            ctx.save();
+            ctx.clip(path);
+            ctx.strokeStyle = rgba(occ.color, 0.32);
+            ctx.lineWidth = 2.2 / z;
+            const step = 12 / z;
+            for (let d = -40; d < 60; d += step) {
+              ctx.beginPath();
+              ctx.moveTo(p.cx + d, p.cy - 40);
+              ctx.lineTo(p.cx + d + 50, p.cy + 45);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+        }
+        if (z > 0.42) this._drawDetails(ctx, p, z);
       }
-      if (z > 0.42) this._drawDetails(ctx, p, z);
+      ctx.restore();
     }
     // A soft inner shadow sells the land as raised above the sea.
+    ctx.save();
     ctx.strokeStyle = 'rgba(4,10,12,0.35)';
     ctx.lineWidth = 7 / z;
-    ctx.stroke(this.landPath);
+    ctx.stroke(this.coastPath);
     ctx.restore();
   }
 
@@ -458,7 +507,6 @@ export class Renderer {
     const z = this.camera.zoom;
     const game = this.game;
     ctx.save();
-    ctx.clip(this.landPath);
     // Thin internal province lines.
     ctx.strokeStyle = 'rgba(5,11,14,0.24)';
     ctx.lineWidth = 0.8 / z;
@@ -470,27 +518,35 @@ export class Renderer {
     ctx.stroke();
 
     const frontSegments = [];
-    // National borders.
-    for (const s of this.borderSegments) {
-      const pa = game.provinces[s.a];
-      const pb = game.provinces[s.b];
-      if (pa.owner === pb.owner) continue;
-      if (game.atWar(pa.owner, pb.owner)) {
-        frontSegments.push(s);
-        continue;
-      }
+    const drawNational = (e) => {
       ctx.strokeStyle = 'rgba(5,10,13,0.88)';
       ctx.lineWidth = 3.6 / z;
       ctx.beginPath();
-      ctx.moveTo(s.ax, s.ay);
-      ctx.lineTo(s.bx, s.by);
+      ctx.moveTo(e.ax, e.ay);
+      ctx.lineTo(e.bx, e.by);
       ctx.stroke();
       ctx.strokeStyle = 'rgba(228,221,190,0.16)';
       ctx.lineWidth = 1.1 / z;
       ctx.beginPath();
-      ctx.moveTo(s.ax, s.ay);
-      ctx.lineTo(s.bx, s.by);
+      ctx.moveTo(e.ax, e.ay);
+      ctx.lineTo(e.bx, e.by);
       ctx.stroke();
+    };
+    // Painted or annexed province borders inside a country.
+    for (const s of this.borderSegments) {
+      const pa = game.provinces[s.a];
+      const pb = game.provinces[s.b];
+      if (!pa || !pb || pa.owner === pb.owner) continue;
+      if (game.atWar(pa.owner, pb.owner)) frontSegments.push(s);
+      else drawNational(s);
+    }
+    // Real-world national borders.
+    for (const e of this.borderEdges) {
+      const pa = game.provinces[e.pa];
+      const pb = game.provinces[e.pb];
+      if (!pa || !pb || pa.owner === pb.owner) continue;
+      if (game.atWar(pa.owner, pb.owner)) frontSegments.push(e);
+      else drawNational(e);
     }
 
     if (frontSegments.length) {
@@ -527,12 +583,13 @@ export class Renderer {
     const z = this.camera.zoom;
     ctx.save();
     ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
     ctx.strokeStyle = 'rgba(4,9,11,0.95)';
     ctx.lineWidth = 3.2 / z;
-    ctx.stroke(this.landPath);
+    ctx.stroke(this.coastPath);
     ctx.strokeStyle = 'rgba(226,211,175,0.32)';
     ctx.lineWidth = 1 / z;
-    ctx.stroke(this.landPath);
+    ctx.stroke(this.coastPath);
     ctx.restore();
   }
 
@@ -552,12 +609,18 @@ export class Renderer {
     ctx.restore();
   }
 
+  _clipProvince(ctx, p) {
+    const path = this.polyPaths[p.poly];
+    if (path) ctx.clip(path, 'evenodd');
+  }
+
   _drawSelection(ctx) {
     const z = this.camera.zoom;
     const game = this.game;
     const hover = game.provinces[this.hoverProvince?.id];
     if (hover) {
       ctx.save();
+      this._clipProvince(ctx, hover);
       ctx.strokeStyle = 'rgba(245,240,220,0.5)';
       ctx.lineWidth = 1.3 / z;
       ctx.stroke(this.provincePaths[hover.id]);
@@ -568,6 +631,7 @@ export class Renderer {
     const sel = game.selectedProvince;
     if (sel) {
       ctx.save();
+      this._clipProvince(ctx, sel);
       const pulse = 0.55 + this.battleRing * 0.35;
       ctx.strokeStyle = `rgba(240,206,115,${pulse})`;
       ctx.lineWidth = 2.1 / z;
@@ -587,6 +651,7 @@ export class Renderer {
       const n = game.nationById[game.paintNationId];
       if (n && hover.owner !== n.id) {
         ctx.save();
+        this._clipProvince(ctx, hover);
         ctx.strokeStyle = n.color;
         ctx.lineWidth = 2 / this.camera.zoom;
         ctx.setLineDash([5 / this.camera.zoom, 4 / this.camera.zoom]);
@@ -605,10 +670,15 @@ export class Renderer {
     ctx.lineWidth = 1.6 / this.camera.zoom;
     ctx.setLineDash([4 / this.camera.zoom, 5 / this.camera.zoom]);
     if (tool === 'nuke' || tool === 'missile') {
+      this._clipProvince(ctx, hover);
       ctx.stroke(this.provincePaths[hover.id]);
     } else {
       for (const p of game.provinces) {
-        if (p.owner === hover.owner) ctx.stroke(this.provincePaths[p.id]);
+        if (p.owner !== hover.owner) continue;
+        ctx.save();
+        this._clipProvince(ctx, p);
+        ctx.stroke(this.provincePaths[p.id]);
+        ctx.restore();
       }
     }
     ctx.restore();
@@ -616,27 +686,29 @@ export class Renderer {
 
   _drawCapitalMarkers(ctx) {
     const z = this.camera.zoom;
-    if (z < 0.28) return;
+    if (z < 0.3) return;
+    const majorOnly = z < 0.7;
     for (const n of this.game.nations) {
       if (n.fallen) continue;
+      if (majorOnly && !n.major && n.id !== this.game.playerId) continue;
       const p = this.game.provinces[n.capitalId];
       if (!p) continue;
       const pos = this.project(p.cx, p.cy);
       if (pos.x < -20 || pos.y < -20 || pos.x > this.width + 20 || pos.y > this.height + 20) continue;
       const held = p.owner === n.id;
-      const size = clamp(5.5, 5 + z * 2.4, 9);
+      const size = majorOnly ? 2.6 : clamp(5.5, 5 + z * 2.4, 9);
       ctx.save();
       ctx.translate(pos.x, pos.y - 3);
       ctx.fillStyle = held ? 'rgba(8,13,16,0.75)' : 'rgba(80,12,12,0.8)';
       ctx.strokeStyle = held ? 'rgba(240,210,130,0.9)' : 'rgba(255,110,90,0.9)';
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = majorOnly ? 0.9 : 1.2;
       ctx.beginPath();
-      ctx.arc(0, 0, size + 2.6, 0, Math.PI * 2);
+      ctx.arc(0, 0, size + (majorOnly ? 1.4 : 2.6), 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       this._star(ctx, 0, 0, size, size * 0.45, 5, held ? '#f0d27e' : '#ff8a74');
       ctx.restore();
-      if (z > 0.5) {
+      if (z > 0.9) {
         ctx.font = `600 ${clamp(9, 8 + z * 2, 12)}px ${FONT}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
@@ -665,20 +737,36 @@ export class Renderer {
       this.labelsVersion = this.game.version;
     }
     const z = this.camera.zoom;
-    for (const lab of this.nationLabels) {
+    const minProv = z < 0.36 ? 4 : z < 0.55 ? 2 : 1;
+    const labels = [...this.nationLabels].sort((a, b) => b.nation.provinceCount - a.nation.provinceCount);
+    const placed = [];
+    for (const lab of labels) {
       const n = lab.nation;
-      if (!n || n.fallen || n.provinceCount === 0) continue;
+      if (!n || n.fallen || n.provinceCount < minProv) continue;
       const pos = this.project(lab.x, lab.y);
       if (pos.x < -120 || pos.y < -60 || pos.x > this.width + 120 || pos.y > this.height + 60) continue;
-      const size = clamp(8, Math.sqrt(n.provinceCount) * 1.65 * z + 5, 22);
-      if (size < 8.2) continue;
+      const size = clamp(6.5, 4 + Math.sqrt(n.provinceCount) * 1.7 * z + 2, 22) * (n.major ? 1.08 : 1);
+      if (this.width < 700) continue;
       ctx.save();
       ctx.font = `700 ${size}px ${FONT}`;
+      const text = n.name.toUpperCase();
+      const w = ctx.measureText(text).width;
+      const h = size * 1.05;
+      const rect = { x: pos.x - w / 2 - 4, y: pos.y - h / 2 - 2, w: w + 8, h: h + 4 };
+      let blocked = false;
+      for (const r of placed) {
+        if (rect.x < r.x + r.w && rect.x + rect.w > r.x && rect.y < r.y + r.h && rect.y + rect.h > r.y) {
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked) { ctx.restore(); continue; }
+      placed.push(rect);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      if ('letterSpacing' in ctx) ctx.letterSpacing = `${size * 0.08}px`;
-      ctx.globalAlpha = z < 0.4 ? 0.55 : 0.78;
-      this._haloText(ctx, n.name.toUpperCase(), pos.x, pos.y, 'rgba(250,246,230,0.82)', 'rgba(6,11,13,0.75)', 4);
+      if ('letterSpacing' in ctx) ctx.letterSpacing = `${size * 0.06}px`;
+      ctx.globalAlpha = n.major ? 0.82 : 0.64;
+      this._haloText(ctx, text, pos.x, pos.y, 'rgba(250,246,230,0.82)', 'rgba(6,11,13,0.75)', 3.5);
       ctx.restore();
     }
   }
@@ -797,15 +885,23 @@ export class Renderer {
       if (!byProvince.has(g.provinceId)) byProvince.set(g.provinceId, []);
       byProvince.get(g.provinceId).push(g);
     }
-    const scale = clamp(0.68, 0.6 + zoom * 0.55, 1.08);
+    // At theatre scale, only your own counters stay on the table; the rest of
+    // the world is shown through front lines and battle markers.
+    const showAll = zoom >= 0.62;
+    const showPlayer = zoom >= 0.3;
+    const scale = clamp(0.52, 0.32 + zoom * 0.72, 1.06);
     const cw = 44 * scale;
     const ch = 27 * scale;
     this.unitLayout = [];
     for (const [pid, gs] of byProvince) {
       const p = game.provinces[pid];
       if (!p) continue;
+      const visible = showAll
+        ? gs
+        : gs.filter((g) => g.nation === game.playerId || g.units.some((u) => u.id === game.selectedUnitId));
+      if (!visible.length || (!showPlayer && !showAll)) continue;
       const base = this.project(p.cx, p.cy);
-      const sorted = gs.sort((a, b) => {
+      const sorted = visible.sort((a, b) => {
         const pa = a.nation === game.playerId ? 1 : 0;
         const pb = b.nation === game.playerId ? 1 : 0;
         return pb - pa || b.units.length - a.units.length;
@@ -1228,22 +1324,13 @@ export class Renderer {
     ctx.scale(sx, sy);
     // land silhouette
     ctx.fillStyle = 'rgba(58,72,66,0.9)';
-    ctx.beginPath();
-    for (const lm of this.game.landmasses) {
-      ctx.moveTo(lm.poly[0][0], lm.poly[0][1]);
-      for (let i = 1; i < lm.poly.length; i++) ctx.lineTo(lm.poly[i][0], lm.poly[i][1]);
-      ctx.closePath();
-    }
-    ctx.fill();
+    for (const path of this.polyPaths) ctx.fill(path, 'evenodd');
     // nation tints
     for (const p of this.game.provinces) {
       const n = this.game.nationById[p.owner];
       if (!n) continue;
-      ctx.fillStyle = rgba(n.color, 0.8);
-      ctx.beginPath();
-      ctx.moveTo(p.cx - 2, p.cy - 2);
-      ctx.arc(p.cx, p.cy, 2.4, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillStyle = rgba(n.color, 0.82);
+      ctx.fill(this.provincePaths[p.id]);
     }
     ctx.restore();
     // camera viewport

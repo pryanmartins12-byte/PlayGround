@@ -1,94 +1,99 @@
-// Procedural world generation: wobbly landmasses, Voronoi provinces,
-// coastlines, terrain and travel links.
+// Earth world generation: real Natural Earth country outlines, Voronoi
+// provinces inside each country, coastline and border topology, and terrain.
 import {
-  mulberry32, fbm, clamp, TAU, pointInPoly, polygonArea, polygonCentroid
+  WORLD_WIDTH, WORLD_HEIGHT, COUNTRIES, CITY_NAMES
+} from './worlddata.js';
+import {
+  mulberry32, fbm, clamp, TAU, pointInPoly, polygonCentroid
 } from './rng.js';
-import { PROVINCE_PREFIX, PROVINCE_SUFFIX, TERRAIN } from './data.js';
+import { TERRAIN } from './data.js';
 
-export const WORLD_W = 2000;
-export const WORLD_H = 1250;
+export const WORLD_W = WORLD_WIDTH;
+export const WORLD_H = WORLD_HEIGHT;
 
-const LANDMASSES = [
-  { name: 'Westreach', cx: 570, cy: 690, rx: 425, ry: 342, rot: -0.14, seed: 111, sites: 76 },
-  { name: 'Eastreach', cx: 1520, cy: 618, rx: 398, ry: 326, rot: 0.12, seed: 233, sites: 63 },
-  { name: 'Nordheim', cx: 1035, cy: 244, rx: 240, ry: 150, rot: 0.04, seed: 337, sites: 20 },
-  { name: 'Sunder Isles', cx: 884, cy: 1092, rx: 120, ry: 80, rot: 0.2, seed: 419, sites: 10 },
-  { name: 'Ember Isle', cx: 1432, cy: 1050, rx: 112, ry: 78, rot: -0.25, seed: 521, sites: 9 }
-];
+// ------------------------------------------------------------------ geometry
 
-function makeLandPolygon(cfg) {
-  const rnd = mulberry32(cfg.seed);
-  const harmonics = [
-    [2, 0.15, rnd() * TAU],
-    [3, 0.09, rnd() * TAU],
-    [5, 0.065, rnd() * TAU],
-    [8, 0.035, rnd() * TAU],
-    [13, 0.018, rnd() * TAU]
-  ];
-  const points = [];
-  const n = 96;
-  const cos = Math.cos(cfg.rot);
-  const sin = Math.sin(cfg.rot);
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * TAU;
-    let r = 1;
-    for (const [f, amp, phase] of harmonics) r += Math.sin(a * f + phase) * amp;
-    // A pair of soft bays gives the coast a less circular silhouette.
-    r -= 0.09 * Math.exp(-Math.pow(angleDiff(a, 1.2 + cfg.seed * 0.01), 2) / 0.06);
-    r -= 0.06 * Math.exp(-Math.pow(angleDiff(a, 4.1 + cfg.seed * 0.013), 2) / 0.05);
-    const x = Math.cos(a) * cfg.rx * r;
-    const y = Math.sin(a) * cfg.ry * r;
-    points.push([cfg.cx + x * cos - y * sin, cfg.cy + x * sin + y * cos]);
+function bboxOfRings(rings) {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const ring of rings) {
+    for (const [x, y] of ring) {
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
   }
-  return points;
+  return [minX, minY, maxX, maxY];
 }
 
-function angleDiff(a, b) {
-  let d = (a - b) % TAU;
-  if (d > Math.PI) d -= TAU;
-  if (d < -Math.PI) d += TAU;
-  return d;
+function pointInRings(x, y, rings) {
+  if (!pointInPoly(x, y, rings[0])) return false;
+  for (let i = 1; i < rings.length; i++) {
+    if (pointInPoly(x, y, rings[i])) return false;
+  }
+  return true;
 }
 
-function nearestBoundaryDistance(x, y, poly) {
+function distToEdges(x, y, ring) {
   let best = Infinity;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const ax = poly[j][0];
-    const ay = poly[j][1];
-    const bx = poly[i][0];
-    const by = poly[i][1];
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const ax = ring[j][0];
+    const ay = ring[j][1];
+    const bx = ring[i][0];
+    const by = ring[i][1];
     const dx = bx - ax;
     const dy = by - ay;
     const t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
-    best = Math.min(best, Math.hypot(x - (ax + dx * t), y - (ay + dy * t)));
+    const d = Math.hypot(x - (ax + dx * t), y - (ay + dy * t));
+    if (d < best) best = d;
   }
   return best;
 }
 
-function sampleSites(poly, count, rnd) {
-  const xs = poly.map((p) => p[0]);
-  const ys = poly.map((p) => p[1]);
-  const minX = Math.min(...xs);
-  const maxX = Math.max(...xs);
-  const minY = Math.min(...ys);
-  const maxY = Math.max(...ys);
+// Best-candidate sampling gives provinces a natural, fairly even spread.
+function sampleSites(rings, box, count, rnd) {
+  const [minX, minY, maxX, maxY] = box;
   const sites = [];
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
   for (let i = 0; i < count; i++) {
     let best = null;
-    let bestScore = -1;
-    for (let a = 0; a < 34; a++) {
+    let bestScore = -Infinity;
+    for (let attempt = 0; attempt < 46; attempt++) {
       const x = minX + rnd() * (maxX - minX);
       const y = minY + rnd() * (maxY - minY);
-      if (!pointInPoly(x, y, poly)) continue;
-      if (nearestBoundaryDistance(x, y, poly) < 9) continue;
-      let score = Infinity;
-      for (const s of sites) score = Math.min(score, (x - s[0]) ** 2 + (y - s[1]) ** 2);
+      if (!pointInRings(x, y, rings)) continue;
+      let score;
+      if (!sites.length) {
+        score = -((x - cx) ** 2 + (y - cy) ** 2);
+      } else {
+        score = Infinity;
+        for (const s of sites) score = Math.min(score, (x - s[0]) ** 2 + (y - s[1]) ** 2);
+      }
       if (score > bestScore) {
         bestScore = score;
         best = [x, y];
       }
     }
     if (best) sites.push(best);
+  }
+  if (!sites.length) {
+    // Fallback: polygon centroid, then a grid nudge toward the interior.
+    const c = polygonCentroid(rings[0]);
+    if (pointInRings(c[0], c[1], rings)) sites.push(c);
+    else {
+      for (let r = 2; r < 90 && !sites.length; r += 3) {
+        for (let a = 0; a < TAU; a += Math.PI / 10) {
+          const x = cx + Math.cos(a) * r;
+          const y = cy + Math.sin(a) * r;
+          if (pointInRings(x, y, rings)) { sites.push([x, y]); break; }
+        }
+      }
+    }
+    if (!sites.length) sites.push([cx, cy]);
   }
   return sites;
 }
@@ -123,7 +128,7 @@ function computeVoronoiCells(sites) {
       .filter((q) => q !== p)
       .map((q) => ({ q, d: (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 }))
       .sort((a, b) => a.d - b.d)
-      .slice(0, 48);
+      .slice(0, 54);
     for (const { q } of others) {
       const nx = q[0] - p[0];
       const ny = q[1] - p[1];
@@ -135,170 +140,231 @@ function computeVoronoiCells(sites) {
   });
 }
 
-function visualCenter(cell, landPoly) {
-  const xs = cell.map((p) => p[0]);
-  const ys = cell.map((p) => p[1]);
-  const minX = Math.min(...xs);
-  const maxX = Math.max(...xs);
-  const minY = Math.min(...ys);
-  const maxY = Math.max(...ys);
-  const step = Math.max(5, Math.min(10, Math.sqrt((maxX - minX) * (maxY - minY)) / 9));
-  let sx = 0;
-  let sy = 0;
-  let n = 0;
-  const pts = [];
-  for (let y = minY; y <= maxY; y += step) {
-    for (let x = minX; x <= maxX; x += step) {
-      if (pointInPoly(x, y, cell) && pointInPoly(x, y, landPoly)) {
-        sx += x;
-        sy += y;
-        n++;
-        pts.push([x, y]);
-      }
-    }
-  }
-  if (!n) return polygonCentroid(cell);
-  const ax = sx / n;
-  const ay = sy / n;
-  let best = ptFallback(ax, ay, cell, landPoly);
-  let bd = Infinity;
-  for (const p of pts) {
-    const d = (p[0] - ax) ** 2 + (p[1] - ay) ** 2;
-    if (d < bd) {
-      bd = d;
-      best = p;
-    }
-  }
-  return best;
-}
-
-function ptFallback(x, y, cell, land) {
-  if (pointInPoly(x, y, cell) && pointInPoly(x, y, land)) return [x, y];
-  for (let r = 2; r < 80; r += 2) {
-    for (let a = 0; a < TAU; a += Math.PI / 8) {
-      const px = x + Math.cos(a) * r;
-      const py = y + Math.sin(a) * r;
-      if (pointInPoly(px, py, cell) && pointInPoly(px, py, land)) return [px, py];
-    }
-  }
-  return [x, y];
-}
-
-function buildNames(count, rnd) {
-  const names = new Set();
-  let guard = 0;
-  while (names.size < count && guard++ < 20000) {
-    const a = PROVINCE_PREFIX[Math.floor(rnd() * PROVINCE_PREFIX.length)];
-    const b = PROVINCE_SUFFIX[Math.floor(rnd() * PROVINCE_SUFFIX.length)];
-    const name = a + b;
-    names.add(name);
-  }
-  const arr = [...names];
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(rnd() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
-}
+// ------------------------------------------------------------------ climate
 
 function terrainFor(x, y, seed, coastal) {
-  const elev = fbm(x * 0.0052, y * 0.0052, seed + 4, 4);
-  const ridge = 1 - Math.abs(fbm(x * 0.0085, y * 0.0085, seed + 9, 3) * 2 - 1);
-  const moist = fbm(x * 0.004 + 41, y * 0.004 - 17, seed + 17, 3);
-  const north = clamp(1 - y / 430, 0, 1);
-  const south = clamp((y - 940) / 260, 0, 1);
-  if (ridge > 0.76 && elev > 0.52) return 'mountains';
-  if (north > 0.55 && elev < 0.52 && moist < 0.64) return 'tundra';
-  if (south > 0.35 && moist < 0.5) return 'desert';
-  if (elev > 0.585) return 'hills';
-  if (coastal && moist > 0.63 && elev < 0.45) return 'marsh';
-  if (moist > 0.55) return 'forest';
+  const lat = 90 - (y / WORLD_H) * 180;
+  // Longitude helps place the great desert belts where they belong.
+  const lon = (x / WORLD_W) * 360 - 180;
+  const elev = fbm(x * 0.0055, y * 0.0055, seed + 4, 4);
+  const ridge = 1 - Math.abs(fbm(x * 0.0095, y * 0.0095, seed + 9, 3) * 2 - 1);
+  const moist = fbm(x * 0.0042 + 41, y * 0.0042 - 17, seed + 17, 3);
+  const absLat = Math.abs(lat);
+  if (absLat > 66 && elev < 0.62) return 'tundra';
+  if (absLat > 58 && moist < 0.42 && elev < 0.5) return 'tundra';
+  const desertBelt = absLat > 14 && absLat < 34 && moist < 0.56;
+  const drySouth = lat < -18 && lat > -34 && moist < 0.47;
+  const sahara = lon > -18 && lon < 58 && lat > 15 && lat < 32;
+  const arabia = lon > 34 && lon < 60 && lat > 13 && lat < 30;
+  const australia = lon > 113 && lon < 145 && lat < -18 && lat > -33;
+  if (desertBelt || drySouth || (sahara || arabia) && moist < 0.7 || (australia && moist < 0.62)) {
+    if (ridge > 0.78 && elev > 0.55) return 'mountains';
+    return elev > 0.6 ? 'hills' : 'desert';
+  }
+  if (ridge > 0.77 && elev > 0.51) return 'mountains';
+  if (elev > 0.6) return 'hills';
+  if (coastal && moist > 0.64 && elev < 0.42) return 'marsh';
+  if (moist > 0.56) return 'forest';
   return 'plains';
 }
 
+// ------------------------------------------------------------------ names
+
+function makeNameFactory(rnd) {
+  const used = new Set();
+  const fallback = [];
+  return {
+    reserve(name) {
+      if (name) used.add(name);
+    },
+    forProvince(x, y, capitalName) {
+      if (capitalName) return capitalName;
+      let best = null;
+      let bestD = Infinity;
+      for (const [name, cx, cy] of CITY_NAMES) {
+        if (used.has(name)) continue;
+        const d = (cx - x) ** 2 + (cy - y) ** 2;
+        if (d < bestD) { bestD = d; best = name; }
+      }
+      if (best && bestD < 165 * 165) {
+        used.add(best);
+        return best;
+      }
+      for (let guard = 0; guard < 80; guard++) {
+        const name = fallbackName(rnd);
+        if (!used.has(name)) { used.add(name); return name; }
+      }
+      const name = `Province ${used.size + 1}`;
+      used.add(name);
+      return name;
+    }
+  };
+}
+
+import { PROVINCE_PREFIX, PROVINCE_SUFFIX } from './data.js';
+function fallbackName(rnd) {
+  const a = PROVINCE_PREFIX[Math.floor(rnd() * PROVINCE_PREFIX.length)];
+  const b = PROVINCE_SUFFIX[Math.floor(rnd() * PROVINCE_SUFFIX.length)];
+  return a + b;
+}
+
+// ------------------------------------------------------------------ generation
+
 export function generateWorld(seed = 20260417) {
   const rnd = mulberry32(seed);
-  const landmasses = [];
-  const allSites = [];
-  const siteMeta = [];
+  const nameFactory = makeNameFactory(mulberry32(seed + 88));
+  for (const c of COUNTRIES) nameFactory.reserve(c.capital);
 
-  LANDMASSES.forEach((cfg, index) => {
-    const poly = makeLandPolygon(cfg);
-    const centroid = polygonCentroid(poly);
-    const sites = sampleSites(poly, cfg.sites, rnd);
-    const lm = { index, name: cfg.name, poly, center: centroid, sites: [] };
-    landmasses.push(lm);
-    sites.forEach((s) => {
-      const siteIndex = allSites.length;
-      allSites.push(s);
-      siteMeta.push({ landmass: index, index: siteIndex });
-      lm.sites.push(siteIndex);
-    });
-  });
-
-  const cells = computeVoronoiCells(allSites);
-  const names = buildNames(allSites.length + 30, mulberry32(seed + 88));
-  const provinces = allSites.map((site, i) => {
-    const meta = siteMeta[i];
-    const land = landmasses[meta.landmass];
-    const cell = cells[i];
-    const center = visualCenter(cell, land.poly);
-    const coastal = cell.some((p) => !pointInPoly(p[0], p[1], land.poly));
-    const terrain = terrainFor(center[0], center[1], seed, coastal);
-    const t = TERRAIN[terrain];
-    const prosperity = rnd();
-    const pop = +(0.35 + prosperity * 1.55 + (terrain === 'plains' ? 0.5 : 0) + (terrain === 'urban' ? 0.8 : 0)).toFixed(2);
-    const industry = Math.max(1, Math.round(1 + rnd() * 3 + prosperity * 2 + (terrain === 'mountains' ? 0.4 : 0)));
-    const fort = rnd() < 0.17 ? 1 : 0;
-    return {
-      id: i,
-      name: names[i % names.length],
-      cell,
-      landmass: meta.landmass,
-      cx: center[0],
-      cy: center[1],
-      area: polygonArea(cell),
-      terrain,
-      baseColor: t.base,
-      pop,
-      industry,
-      fort,
-      coastal,
-      links: [],
-      owner: null,
-      occupier: null,
-      occupation: 0,
-      battle: null,
-      battleTicks: 0,
-      fallout: false,
-      devastation: 0,
-      capitalOf: null,
-      since: 0
+  const polygons = [];
+  const countries = COUNTRIES.map((data, index) => {
+    const country = {
+      index,
+      name: data.name,
+      ne: data.ne,
+      iso2: data.iso2,
+      capital: data.capital,
+      capitalLL: data.capitalLL,
+      color: data.color,
+      ideology: data.ideology,
+      trait: data.trait,
+      emblem: data.emblem,
+      flag: data.flag,
+      aggression: data.aggression,
+      expandWeight: data.expandWeight,
+      major: data.major,
+      lore: data.lore,
+      area: data.area,
+      targetProvinces: data.prov,
+      population: data.population,
+      polys: [],
+      provinces: []
     };
+    data.polys.forEach((rings) => {
+      if (!rings.length || rings[0].length < 3) return;
+      const box = bboxOfRings(rings);
+      const poly = {
+        index: polygons.length,
+        country: index,
+        rings,
+        outer: rings[0],
+        bbox: box,
+        area: Math.abs(polyAreaOf(rings[0])) - rings.slice(1).reduce((s, r) => s + Math.abs(polyAreaOf(r)), 0),
+        provinces: []
+      };
+      polygons.push(poly);
+      country.polys.push(poly);
+    });
+    return country;
   });
 
-  // Build adjacency from shared Voronoi vertices (two shared corners = shared edge).
+  // Allocate province slots across each country's landmass components.
+  for (const country of countries) {
+    const polys = [...country.polys].sort((a, b) => b.area - a.area).filter((p) => p.area > 4);
+    if (!polys.length) continue;
+    const target = Math.max(1, country.targetProvinces);
+    const alloc = new Array(polys.length).fill(0);
+    alloc[0] = 1;
+    let spare = target - 1;
+    // Give detached islands a province before splitting the mainland further.
+    for (let i = 1; i < polys.length && spare > 0; i++) {
+      if (polys[i].area > 55) { alloc[i] = 1; spare--; }
+    }
+    const weights = polys.map((p) => Math.pow(p.area, 0.72));
+    const wsum = weights.reduce((s, w) => s + w, 0) || 1;
+    const shares = weights.map((w) => (w / wsum) * spare);
+    for (let pass = 0; pass < 2 && spare > 0; pass++) {
+      polys.forEach((p, i) => {
+        const add = Math.min(Math.floor(shares[i]), spare);
+        if (add > 0) { alloc[i] += add; spare -= add; shares[i] -= add; }
+      });
+    }
+    let guard = 0;
+    while (spare > 0 && guard++ < 200) {
+      let best = 0;
+      for (let i = 1; i < polys.length; i++) if (shares[i] > shares[best]) best = i;
+      alloc[best]++;
+      shares[best] -= 1;
+      spare--;
+    }
+    country.alloc = polys.map((p, i) => ({ poly: p, count: alloc[i] })).filter((a) => a.count > 0);
+  }
+
+  // Build province slots and Voronoi cells per landmass component.
+  const provinces = [];
+  for (const country of countries) {
+    for (const { poly, count } of country.alloc || []) {
+      const sites = sampleSites(poly.rings, poly.bbox, count, rnd);
+      const cells = computeVoronoiCells(sites);
+      for (let i = 0; i < sites.length; i++) {
+        const site = sites[i];
+        const cell = cells[i];
+        const coastal = distToEdges(site[0], site[1], poly.outer) < 26;
+        const terrain = terrainFor(site[0], site[1], seed, coastal);
+        const t = TERRAIN[terrain];
+        const dev = clamp(Math.log10((country.population || 1e6) / 1e6 + 2) / 3.2, 0, 1);
+        const density = clamp((country.targetProvinces || 1) / 14, 0.08, 1);
+        const prosperity = rnd();
+        const pop = +(0.25 + dev * 0.9 + density * 0.7 + prosperity * 0.8
+          + (terrain === 'plains' ? 0.35 : 0) + (terrain === 'desert' ? -0.15 : 0)).toFixed(2);
+        const p = {
+          id: provinces.length,
+          name: '',
+          cell,
+          poly: poly.index,
+          country: country.index,
+          cx: site[0],
+          cy: site[1],
+          area: poly.area / Math.max(1, count),
+          terrain,
+          baseColor: t.base,
+          pop: Math.max(0.1, pop),
+          industry: Math.max(1, Math.round(1 + dev * 2.4 + prosperity * 2 + (terrain === 'mountains' ? 0.3 : 0))),
+          fort: rnd() < 0.14 ? 1 : 0,
+          coastal,
+          links: [],
+          owner: null,
+          occupier: null,
+          occupation: 0,
+          battle: null,
+          battleTicks: 0,
+          fallout: false,
+          devastation: 0,
+          capitalOf: null,
+          since: 0
+        };
+        provinces.push(p);
+        poly.provinces.push(p.id);
+        country.provinces.push(p.id);
+      }
+    }
+  }
+
+  // Province names: nearest unused real city, or a generated fallback.
+  for (const p of provinces) {
+    p.name = nameFactory.forProvince(p.cx, p.cy, null);
+  }
+
+  // ---------------------------------------------------------------- adjacency
   const vertexMap = new Map();
   for (const p of provinces) {
     for (const v of p.cell) {
-      const key = `${Math.round(v[0] * 10)},${Math.round(v[1] * 10)}`;
+      const key = `${p.poly}:${Math.round(v[0] * 100)},${Math.round(v[1] * 100)}`;
       if (!vertexMap.has(key)) vertexMap.set(key, []);
-      const list = vertexMap.get(key);
-      if (!list.includes(p.id)) list.push(p.id);
+      vertexMap.get(key).push(p.id);
     }
   }
-  // Map rounded vertex keys to coordinates, then collect shared corners per pair.
   const vKeyCoords = new Map();
   for (const key of vertexMap.keys()) {
-    if (!vKeyCoords.has(key)) {
-      const [x, y] = key.split(',').map((v) => Number(v) / 10);
-      vKeyCoords.set(key, [x, y]);
-    }
+    const [x, y] = key.split(':')[1].split(',').map((v) => Number(v) / 100);
+    vKeyCoords.set(key, [x, y]);
   }
   const pairPts = new Map();
   for (const [key, ids] of vertexMap.entries()) {
     for (let a = 0; a < ids.length; a++) {
       for (let b = a + 1; b < ids.length; b++) {
+        const pa = provinces[ids[a]];
+        const pb = provinces[ids[b]];
+        if (pa.poly !== pb.poly) continue;
         const pairKey = ids[a] < ids[b] ? `${ids[a]}|${ids[b]}` : `${ids[b]}|${ids[a]}`;
         if (!pairPts.has(pairKey)) pairPts.set(pairKey, { a: Math.min(ids[a], ids[b]), b: Math.max(ids[a], ids[b]), pts: [] });
         pairPts.get(pairKey).pts.push(vKeyCoords.get(key));
@@ -307,17 +373,12 @@ export function generateWorld(seed = 20260417) {
   }
   for (const entry of pairPts.values()) {
     if (entry.pts.length < 2) continue;
-    if (provinces[entry.a].landmass !== provinces[entry.b].landmass) continue;
-    // Pick the two farthest shared vertices as the shared border segment.
     let best = [entry.pts[0], entry.pts[1]];
     let bestD = -1;
     for (let i = 0; i < entry.pts.length; i++) {
       for (let j = i + 1; j < entry.pts.length; j++) {
         const d = (entry.pts[i][0] - entry.pts[j][0]) ** 2 + (entry.pts[i][1] - entry.pts[j][1]) ** 2;
-        if (d > bestD) {
-          bestD = d;
-          best = [entry.pts[i], entry.pts[j]];
-        }
+        if (d > bestD) { bestD = d; best = [entry.pts[i], entry.pts[j]]; }
       }
     }
     const pa = provinces[entry.a];
@@ -326,38 +387,111 @@ export function generateWorld(seed = 20260417) {
     pb.links.push({ id: pa.id, sea: false, a: best[0], b: best[1] });
   }
 
-  // Add short naval crossings between separate landmasses (and a few tight straits).
-  const seaCandidates = [];
-  for (const a of provinces) {
-    for (const b of provinces) {
-      if (a.id >= b.id) continue;
-      if (a.landmass === b.landmass) continue;
-      const d = Math.hypot(a.cx - b.cx, a.cy - b.cy);
-      if (d < 258) seaCandidates.push({ a, b, d });
+  // ---------------------------------------------------------------- coast/borders
+  const edgeKey = (a, b) => {
+    const ka = `${a[0].toFixed(2)},${a[1].toFixed(2)}`;
+    const kb = `${b[0].toFixed(2)},${b[1].toFixed(2)}`;
+    return ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+  };
+  const edgeMap = new Map();
+  for (const poly of polygons) {
+    const ring = poly.outer;
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i];
+      const b = ring[(i + 1) % ring.length];
+      const key = edgeKey(a, b);
+      if (!edgeMap.has(key)) edgeMap.set(key, { a, b, countries: new Set(), polys: [] });
+      const rec = edgeMap.get(key);
+      rec.countries.add(poly.country);
+      rec.polys.push(poly.index);
     }
   }
-  seaCandidates.sort((p, q) => p.d - q.d);
-  const seaCount = new Map();
-  for (const cand of seaCandidates) {
-    const ca = seaCount.get(cand.a.id) || 0;
-    const cb = seaCount.get(cand.b.id) || 0;
-    if (ca >= 2 || cb >= 2) continue;
-    cand.a.links.push({ id: cand.b.id, sea: true, a: [cand.a.cx, cand.a.cy], b: [cand.b.cx, cand.b.cy], crossing: true });
-    cand.b.links.push({ id: cand.a.id, sea: true, a: [cand.a.cx, cand.a.cy], b: [cand.b.cx, cand.b.cy], crossing: true });
-    seaCount.set(cand.a.id, ca + 1);
-    seaCount.set(cand.b.id, cb + 1);
+  const coastEdges = [];
+  const borderEdges = [];
+  for (const rec of edgeMap.values()) {
+    if (rec.countries.size < 2) {
+      coastEdges.push({ ax: rec.a[0], ay: rec.a[1], bx: rec.b[0], by: rec.b[1] });
+    }
+  }
+  // Border edges need the nearest province on each side for ownership checks.
+  for (const rec of edgeMap.values()) {
+    if (rec.countries.size < 2) continue;
+    const [ca, cb] = [...rec.countries];
+    const mx = (rec.a[0] + rec.b[0]) / 2;
+    const my = (rec.a[1] + rec.b[1]) / 2;
+    const pa = nearestProvinceOfCountry(countries[ca], mx, my, provinces);
+    const pb = nearestProvinceOfCountry(countries[cb], mx, my, provinces);
+    if (pa == null || pb == null) continue;
+    borderEdges.push({ ax: rec.a[0], ay: rec.a[1], bx: rec.b[0], by: rec.b[1], ca, cb, pa, pb });
   }
 
-  // Mark provinces adjacent to water.
-  for (const p of provinces) {
-    if (p.links.some((l) => l.sea)) p.coastal = true;
+  // Cross-border land links between the provinces closest to shared borders.
+  const linkPairs = new Map();
+  for (const e of borderEdges) {
+    const key = e.pa < e.pb ? `${e.pa}|${e.pb}` : `${e.pb}|${e.pa}`;
+    if (linkPairs.has(key)) continue;
+    linkPairs.set(key, e);
+    const pa = provinces[e.pa];
+    const pb = provinces[e.pb];
+    pa.links.push({ id: pb.id, sea: false, a: [e.ax, e.ay], b: [e.bx, e.by] });
+    pb.links.push({ id: pa.id, sea: false, a: [e.ax, e.ay], b: [e.bx, e.by] });
+  }
+
+  // ---------------------------------------------------------------- sea routes
+  const linked = (a, b) => a.links.some((l) => l.id === b.id);
+  const candidates = [];
+  for (let i = 0; i < provinces.length; i++) {
+    const a = provinces[i];
+    if (!a.coastal) continue;
+    for (let j = i + 1; j < provinces.length; j++) {
+      const b = provinces[j];
+      if (!b.coastal || a.country === b.country && a.poly === b.poly) continue;
+      if (linked(a, b)) continue;
+      const d = Math.hypot(a.cx - b.cx, a.cy - b.cy);
+      if (d < 150) candidates.push({ a, b, d });
+    }
+  }
+  candidates.sort((p, q) => p.d - q.d);
+  const seaCount = new Map();
+  for (const { a, b } of candidates) {
+    const ca = seaCount.get(a.id) || 0;
+    const cb = seaCount.get(b.id) || 0;
+    if (ca >= 2 || cb >= 2) continue;
+    a.links.push({ id: b.id, sea: true, a: [a.cx, a.cy], b: [b.cx, b.cy], crossing: true });
+    b.links.push({ id: a.id, sea: true, a: [a.cx, a.cy], b: [b.cx, b.cy], crossing: true });
+    seaCount.set(a.id, ca + 1);
+    seaCount.set(b.id, cb + 1);
   }
 
   return {
     width: WORLD_W,
     height: WORLD_H,
     provinces,
-    landmasses,
+    countries,
+    polygons,
+    coastEdges,
+    borderEdges,
+    landmasses: countries,
     seed
   };
+}
+
+function polyAreaOf(ring) {
+  let a = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    a += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+  }
+  return a / 2;
+}
+
+function nearestProvinceOfCountry(country, x, y, provinces) {
+  let best = null;
+  let bestD = Infinity;
+  for (const id of country.provinces) {
+    const p = provinces[id];
+    if (!p) continue;
+    const d = (p.cx - x) ** 2 + (p.cy - y) ** 2;
+    if (d < bestD) { bestD = d; best = id; }
+  }
+  return best;
 }

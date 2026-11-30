@@ -1,6 +1,6 @@
 // Core simulation. Everything in this file is presentation-agnostic: it emits
 // events and visual-effect descriptions consumed by the UI and renderer.
-import { NATIONS, TERRAIN, UNIT_TYPES, shade } from './data.js';
+import { TERRAIN, UNIT_TYPES, shade } from './data.js';
 import { mulberry32, clamp } from './rng.js';
 
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -100,9 +100,21 @@ export class Game {
   // ---------------------------------------------------------------- setup
 
   _buildNations() {
-    this.nations = NATIONS.map((data, i) => ({
-      ...data,
+    const COUNTRIES = this.world.countries || [];
+    this.nations = COUNTRIES.map((c, i) => ({
       id: `n${i}`,
+      name: c.name,
+      adjective: c.name,
+      ideology: c.ideology,
+      trait: c.trait,
+      color: c.color,
+      emblem: c.emblem,
+      flag: c.flag || null,
+      aggression: c.aggression,
+      expandWeight: c.expandWeight,
+      major: !!c.major,
+      lore: c.lore || '',
+      capitalLL: c.capitalLL || null,
       flagLayout: i % 4,
       treasury: 0,
       manpower: 0,
@@ -115,7 +127,7 @@ export class Game {
       fallen: false,
       isCustom: false,
       capitalId: null,
-      capitalName: data.capital,
+      capitalName: c.capital || c.name,
       provinceCount: 0,
       industry: 0,
       pop: 0,
@@ -125,96 +137,30 @@ export class Game {
     }));
     this.nations.forEach((n) => { this.nationById[n.id] = n; });
 
-    const byLand = new Map();
+    // Every province belongs to the real-world country it was generated in.
     for (const p of this.provinces) {
-      if (!byLand.has(p.landmass)) byLand.set(p.landmass, []);
-      byLand.get(p.landmass).push(p);
-    }
-    const allocation = [[0, 4], [1, 3], [2, 1], [3, 1], [4, 1]];
-    const seedAssignments = [];
-    let nationIndex = 0;
-    for (const [land, count] of allocation) {
-      const pool = byLand.get(land) || [];
-      if (!pool.length) continue;
-      const chosen = [];
-      let first = pool[Math.floor(this.rng() * pool.length)];
-      chosen.push(first);
-      while (chosen.length < count && chosen.length < pool.length) {
-        let best = null;
-        let bestD = -1;
-        for (const p of pool) {
-          if (chosen.includes(p)) continue;
-          let minD = Infinity;
-          for (const q of chosen) minD = Math.min(minD, (p.cx - q.cx) ** 2 + (p.cy - q.cy) ** 2);
-          if (minD > bestD) { bestD = minD; best = p; }
-        }
-        if (!best) break;
-        chosen.push(best);
-      }
-      for (const p of chosen) {
-        if (nationIndex >= this.nations.length) break;
-        seedAssignments.push({ province: p, nation: this.nations[nationIndex++] });
-      }
-    }
-    this.seedAssignments = seedAssignments;
-
-    // Weighted multi-source Dijkstra gives contiguous, organic borders.
-    const dist = new Array(this.provinces.length).fill(Infinity);
-    const owner = new Array(this.provinces.length).fill(null);
-    const visited = new Array(this.provinces.length).fill(false);
-    for (const { province, nation } of seedAssignments) {
-      dist[province.id] = 0;
-      owner[province.id] = nation.id;
-    }
-    for (let step = 0; step < this.provinces.length; step++) {
-      let pick = -1;
-      let pickCost = Infinity;
-      for (let i = 0; i < this.provinces.length; i++) {
-        if (!visited[i] && dist[i] < pickCost) { pickCost = dist[i]; pick = i; }
-      }
-      if (pick < 0) break;
-      visited[pick] = true;
-      const p = this.provinces[pick];
-      const nation = this.nationById[owner[pick]];
-      for (const link of p.links) {
-        if (link.sea) continue;
-        if (visited[link.id]) continue;
-        const nextProv = this.provinces[link.id];
-        const jitter = 0.82 + ((nextProv.id * 37) % 17) / 40;
-        const cost = pickCost + (nation?.expandWeight ?? 1) * jitter;
-        if (cost < dist[link.id]) {
-          dist[link.id] = cost;
-          owner[link.id] = nation.id;
-        }
-      }
-    }
-    // Any province missed by the land graph goes to the nearest seed.
-    for (const p of this.provinces) {
-      if (!owner[p.id]) {
-        let best = seedAssignments[0];
-        let bd = Infinity;
-        for (const s of seedAssignments) {
-          const d = (p.cx - s.province.cx) ** 2 + (p.cy - s.province.cy) ** 2;
-          if (d < bd) { bd = d; best = s; }
-        }
-        owner[p.id] = best.nation.id;
-        dist[p.id] = bd;
-      }
-      p.owner = owner[p.id];
+      const nation = this.nations[p.country];
+      if (nation) p.owner = nation.id;
     }
 
-    // Capitals: prefer industry, population and a coastal position.
+    // Place each capital at the province nearest the real capital coordinates.
     for (const nation of this.nations) {
       const own = this.provinces.filter((p) => p.owner === nation.id);
       if (!own.length) continue;
-      const cx = own.reduce((s, p) => s + p.cx, 0) / own.length;
-      const cy = own.reduce((s, p) => s + p.cy, 0) / own.length;
+      let tx;
+      let ty;
+      if (nation.capitalLL) {
+        tx = ((nation.capitalLL[0] + 180) / 360) * this.width;
+        ty = ((90 - nation.capitalLL[1]) / 180) * this.height;
+      } else {
+        tx = own.reduce((s, p) => s + p.cx, 0) / own.length;
+        ty = own.reduce((s, p) => s + p.cy, 0) / own.length;
+      }
       let best = own[0];
-      let bestScore = -Infinity;
+      let bestD = Infinity;
       for (const p of own) {
-        const score = p.industry * 2.2 + p.pop * 2 + (p.coastal ? 2 : 0)
-          - Math.hypot(p.cx - cx, p.cy - cy) * 0.012 + this.rng() * 1.4;
-        if (score > bestScore) { bestScore = score; best = p; }
+        const d = (p.cx - tx) ** 2 + (p.cy - ty) ** 2;
+        if (d < bestD) { bestD = d; best = p; }
       }
       nation.capitalId = best.id;
       best.capitalOf = nation.id;
@@ -277,11 +223,11 @@ export class Game {
       if (!own.length) continue;
       const border = own.filter((p) => p.links.some((l) => !l.sea && this.provinces[l.id].owner !== n.id));
       const pool = shuffle([this.provinces[n.capitalId], ...border], this.rng).filter(Boolean);
-      const count = clamp(4 + Math.floor(own.length / 9), 4, 9);
+      const count = clamp(1 + Math.floor(own.length / 8), 1, 7);
       for (let i = 0; i < count; i++) {
         const prov = pool[i % pool.length] || own[i % own.length];
         const roll = this.rng();
-        const type = roll < 0.58 ? 'infantry' : roll < 0.82 ? 'armor' : 'mech';
+        const type = roll < 0.62 ? 'infantry' : roll < 0.85 ? 'armor' : 'mech';
         this._spawnUnit(n.id, prov.id, type, 88 + this.rng() * 12);
       }
     }
@@ -539,10 +485,12 @@ export class Game {
       trait: 'Unwritten Future',
       color: color || '#c9a24b',
       emblem: emblems[Math.floor(this.rng() * emblems.length)],
+      flag: null,
       flagLayout: Math.floor(this.rng() * 4),
       capital: 'New Capital',
       aggression: 0.5,
       expandWeight: 1,
+      major: false,
       id,
       treasury: 120,
       manpower: 40,
@@ -650,10 +598,12 @@ export class Game {
       trait: 'Uprising',
       color: rebelColor,
       emblem: 'star',
+      flag: null,
       flagLayout: Math.floor(this.rng() * 4),
       capital: seed.name,
       aggression: 0.8,
       expandWeight: 1,
+      major: false,
       id,
       treasury: Math.round(nation.treasury * 0.35),
       manpower: Math.round(nation.manpower * 0.4),
@@ -1122,8 +1072,8 @@ export class Game {
     const own = this.provincesOf(n.id);
     const cap = this.provinces[n.capitalId];
     const divs = this.unitsOf(n.id);
-    const targetDivs = clamp(3 + Math.floor(own.length / 5), 3, 22);
-    if (divs.length < targetDivs && this.rng() < 0.42) {
+    const targetDivs = clamp(1 + Math.floor(own.length / 5), 1, 12);
+    if (divs.length < targetDivs && this.rng() < (n.major ? 0.42 : 0.22)) {
       const roll = this.rng();
       const type = roll < 0.55 ? 'infantry' : roll < 0.8 ? 'mech' : 'armor';
       const def = UNIT_TYPES[type];

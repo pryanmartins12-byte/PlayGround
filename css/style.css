@@ -987,6 +987,20 @@ button { cursor: pointer; }
 .start-panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid #263942; margin-bottom: 10px; }
 .start-panel-head span { font-family: var(--font-display); font-size: 11px; letter-spacing: 0.2em; color: #e4decc; }
 .start-panel-head small { font-size: 8.5px; color: #73868e; letter-spacing: 0.03em; }
+.start-search {
+  width: 100%;
+  border: 1px solid #2a4049;
+  background: rgba(5, 12, 16, 0.72);
+  color: #e6dfca;
+  font-family: var(--font-body);
+  font-size: 11px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  outline: none;
+}
+.start-search::placeholder { color: #61747b; }
+.start-search:focus { border-color: rgba(216, 170, 80, 0.65); box-shadow: 0 0 0 1px rgba(216, 170, 80, 0.15); }
+.start-card.hidden-card { display: none; }
 .start-nations {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1171,7 +1185,7 @@ button { cursor: pointer; }
   .hero-features { display: none; }
   .hero-legend { display: none; }
   .start-panel { max-height: none; flex: 0 0 auto; }
-  .start-nations { max-height: none; overflow: visible; }
+  .start-nations { max-height: 46vh; overflow-y: auto; }
   .start-panel-head { flex-direction: column; gap: 3px; }
   .start-card { min-height: 48px; padding: 6px 7px; grid-template-columns: 32px 1fr auto; }
   .start-card .flag { width: 32px; height: 21px; }

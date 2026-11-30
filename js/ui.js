@@ -80,6 +80,7 @@ export class UI {
     this.el = {
       start: document.getElementById('start-screen'),
       startNations: document.getElementById('start-nations'),
+      startSearch: document.getElementById('start-search'),
       startBtn: document.getElementById('start-btn'),
       playerFlag: document.getElementById('player-flag'),
       playerName: document.getElementById('player-name'),
@@ -134,8 +135,15 @@ export class UI {
   }
 
   _buildStartCards() {
+    const provinces = this.game.provinces.length;
+    const nations = this.game.nations.length;
+    const provincesEl = document.getElementById('hero-provinces');
+    const nationsEl = document.getElementById('hero-nations');
+    if (provincesEl) provincesEl.textContent = provinces;
+    if (nationsEl) nationsEl.textContent = nations;
+    if (this.el.startSearch) this.el.startSearch.placeholder = `Search ${nations} nations…`;
     this.el.startNations.innerHTML = this.game.nations.map((n) => `
-      <button class="start-card${n.id === this.pendingPlayer ? ' selected' : ''}" data-start-nation="${n.id}">
+      <button class="start-card${n.id === this.pendingPlayer ? ' selected' : ''}" data-start-nation="${n.id}" data-name="${esc(n.name)}">
         ${flagSVG(n)}
         <div class="start-main">
           <div class="start-name">${esc(n.name)}</div>
@@ -146,6 +154,15 @@ export class UI {
           <span><b>${n.divisions}</b> DIV · <b>${n.nukes}</b> ☢</span>
         </div>
       </button>`).join('');
+  }
+
+  _filterStartCards(query) {
+    if (!this.el.startNations) return;
+    const q = query.trim().toLowerCase();
+    for (const card of this.el.startNations.querySelectorAll('.start-card')) {
+      const match = !q || (card.dataset.name || '').toLowerCase().includes(q);
+      card.classList.toggle('hidden-card', !match);
+    }
   }
 
   _buildSwatches() {
@@ -259,6 +276,9 @@ export class UI {
 
     this.el.newNationName?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') this._createNation();
+    });
+    this.el.startSearch?.addEventListener('input', (e) => {
+      this._filterStartCards(e.target.value);
     });
 
     document.addEventListener('keydown', (e) => {
