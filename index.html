@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#081116" />
+  <title>IRON DIVIDE — Map War Maker</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="app">
+    <main id="map-wrap">
+      <canvas id="map" aria-label="World map"></canvas>
+    </main>
+
+    <header id="topbar">
+      <div class="tb-left">
+        <div class="brandmark" title="Iron Divide">
+          <span>ID</span>
+          <i></i>
+        </div>
+        <div class="player-identity">
+          <div class="player-flag" id="player-flag"></div>
+          <div class="player-meta">
+            <div class="player-name" id="player-name">CHOOSE A NATION</div>
+            <div class="player-sub" id="player-sub">GRAND STRATEGY SANDBOX</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tb-center">
+        <div class="date-block">
+          <span class="date-label">CAMPAIGN DATE</span>
+          <span class="date-value" id="date-value">1 JAN 1936</span>
+        </div>
+        <div class="speed-control" id="speed-control" role="group" aria-label="Game speed">
+          <button class="speed-btn pause-btn" data-speed="0" title="Pause / resume (Space)"><span class="pause-glyph"></span></button>
+          <button class="speed-btn" data-speed="1" title="Speed 1x">1×</button>
+          <button class="speed-btn" data-speed="2" title="Speed 2x">2×</button>
+          <button class="speed-btn active" data-speed="4" title="Speed 4x">4×</button>
+          <button class="speed-btn" data-speed="8" title="Speed 8x">8×</button>
+          <button class="speed-btn" data-speed="16" title="Speed 16x">16×</button>
+          <button class="speed-btn" data-speed="32" title="Speed 32x">32×</button>
+        </div>
+      </div>
+
+      <div class="tb-right">
+        <div class="res-chip" title="Industrial capacity">
+          <svg viewBox="0 0 24 24" class="mini-icon"><path d="M4 20V9l5 3V8l5 3V6l6 3v11z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+          <span id="res-industry">0</span>
+        </div>
+        <div class="res-chip" title="Available manpower">
+          <svg viewBox="0 0 24 24" class="mini-icon"><circle cx="12" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5 20c0-4 3-6 7-6s7 2 7 6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+          <span id="res-manpower">0</span>
+        </div>
+        <div class="res-chip optional" title="Divisions in the field">
+          <svg viewBox="0 0 24 24" class="mini-icon"><path d="M12 3l7 2v6c0 5-3 8-7 10-4-2-7-5-7-10V5z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+          <span id="res-divisions">0</span>
+        </div>
+        <div class="res-chip optional nuke-chip" title="Nuclear warheads">
+          <svg viewBox="0 0 24 24" class="mini-icon"><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M12 3a9 9 0 0 1 7.8 4.5l-5.2 3A3 3 0 0 0 12 9z" fill="currentColor"/><path d="M3.5 17.3a9 9 0 0 1 0-9l5.2 3a3 3 0 0 0 0 3z" fill="currentColor"/><path d="M20.5 17.3a9 9 0 0 1-7.8 4.5v-6a3 3 0 0 0 2.6-1.5z" fill="currentColor"/></svg>
+          <span id="res-nukes">0</span>
+        </div>
+        <div class="tb-sep"></div>
+        <button class="toggle-btn active" id="auto-war-toggle" title="AI nations declare wars automatically">
+          <i></i><span>AUTO WAR</span>
+        </button>
+        <button class="toggle-btn active" id="auto-expand-toggle" title="Armies advance and empires expand automatically">
+          <i></i><span>AUTO EXPAND</span>
+        </button>
+        <button class="icon-btn" id="sound-btn" title="Toggle sound" aria-label="Toggle sound">
+          <svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8a5 5 0 0 1 0 8M18.5 5.5a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+        </button>
+        <button class="icon-btn" id="help-btn" title="How to play (H)" aria-label="How to play">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.8.4-1 1-1 1.7" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="17" r="1" fill="currentColor"/></svg>
+        </button>
+        <button class="icon-btn mobile-only" id="hq-btn" title="Toggle command panel" aria-label="Toggle command panel">
+          <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="1.8" fill="none"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <aside id="toolbar" aria-label="Map tools"></aside>
+
+    <aside id="sidebar">
+      <div id="sidebar-content"></div>
+    </aside>
+    <div id="sidebar-scrim"></div>
+
+    <div id="hud">
+      <div id="paint-banner" class="hidden">
+        <div class="paint-flag" id="paint-flag"></div>
+        <div>
+          <div class="paint-title">PAINT MODE</div>
+          <div class="paint-sub" id="paint-sub">Click and drag to redraw borders</div>
+        </div>
+      </div>
+      <div id="tool-hint"></div>
+      <div id="event-feed">
+        <div class="feed-head"><span>FIELD DISPATCHES</span><i>LIVE</i></div>
+        <div id="feed-items"></div>
+      </div>
+      <div id="minimap-wrap">
+        <canvas id="minimap" width="380" height="238"></canvas>
+        <span class="mini-label">THEATRE MAP</span>
+      </div>
+    </div>
+
+    <div id="toasts"></div>
+    <div id="tooltip" class="hidden"></div>
+
+    <div id="start-screen" class="overlay">
+      <div class="start-bg"></div>
+      <div class="start-inner">
+        <section class="hero">
+          <div class="hero-kicker"><span></span>GRAND STRATEGY SANDBOX</div>
+          <h1>IRON<br /><em>DIVIDE</em></h1>
+          <div class="hero-sub">MAP WAR MAKER</div>
+          <p class="hero-copy">Ten powers. One contested world. Paint the borders, raise armies, split nations, and redraw the map with fire.</p>
+          <div class="hero-features">
+            <span>⚔ WAR &amp; UNITS</span>
+            <span>☢ NUKES &amp; MISSILES</span>
+            <span>✦ CIVIL WAR</span>
+            <span>▣ PAINT TERRITORY</span>
+          </div>
+          <div class="hero-legend">
+            <div><b>178</b><span>PROVINCES</span></div>
+            <div><b>10</b><span>POWERS</span></div>
+            <div><b>32×</b><span>MAX SPEED</span></div>
+          </div>
+        </section>
+        <section class="start-panel">
+          <div class="start-panel-head">
+            <span>CHOOSE YOUR NATION</span>
+            <small>Pick a power. You can switch command later.</small>
+          </div>
+          <div id="start-nations" class="start-nations"></div>
+          <div class="start-bottom">
+            <button id="start-btn" class="start-btn">Start</button>
+            <div class="start-note">Sandbox command · auto war · auto expand · annexation · nukes · 1×–32× speed</div>
+          </div>
+        </section>
+      </div>
+      <div class="start-footer">IRON DIVIDE <span>//</span> A MAP WAR SANDBOX</div>
+    </div>
+
+    <div id="help-modal" class="modal hidden">
+      <div class="modal-panel help-panel">
+        <div class="modal-head">
+          <div>
+            <div class="eyebrow">FIELD MANUAL</div>
+            <h2>How to Command</h2>
+          </div>
+          <button class="modal-close" data-action="close-modal" aria-label="Close">×</button>
+        </div>
+        <div class="help-grid">
+          <div class="help-section">
+            <h3>Map Tools</h3>
+            <ul>
+              <li><b>Select</b> — inspect provinces and armies. Select a division, then click a province to march.</li>
+              <li><b>Paint</b> — click or drag to give provinces to the selected nation. Select another power in the roster to change the brush.</li>
+              <li><b>Recruit</b> — raise a division in a province you own.</li>
+              <li><b>War</b> — click a foreign province to declare war.</li>
+              <li><b>Annex</b> — click a nation's province to absorb it whole.</li>
+              <li><b>Civil War</b> — split a nation into a rebel state.</li>
+              <li><b>Nuke / Missile</b> — click a target province to strike.</li>
+            </ul>
+          </div>
+          <div class="help-section">
+            <h3>Command</h3>
+            <ul>
+              <li><b>Pan</b> — right-mouse drag, middle drag, or drag with most tools. Wheel to zoom.</li>
+              <li><b>Space</b> — pause / resume. <b>1–6</b> — set speed.</li>
+              <li><b>Q W E R T Y U I</b> — select, paint, recruit, war, annex, civil war, nuke, missile.</li>
+              <li><b>Esc</b> — cancel orders and close panels. <b>F</b> — fit the map.</li>
+              <li><b>Auto War</b> — AI powers declare wars on their own.</li>
+              <li><b>Auto Expand</b> — idle armies advance and empires grow without micromanagement.</li>
+            </ul>
+          </div>
+          <div class="help-section wide">
+            <h3>Victory &amp; Sandbox</h3>
+            <p>Control <b>60% of the world</b> to force a victory. There is no game over for ambition: after victory you can keep painting, annexing, and launching strikes. Nukes devastate provinces and leave fallout. Civil wars create new nations that fight for their independence. Everything on the map is editable.</p>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button class="btn gold" data-action="close-modal">Return to command</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="new-nation-modal" class="modal hidden">
+      <div class="modal-panel narrow">
+        <div class="modal-head">
+          <div>
+            <div class="eyebrow">NEW POWER</div>
+            <h2>Proclaim a Nation</h2>
+          </div>
+          <button class="modal-close" data-action="close-modal" aria-label="Close">×</button>
+        </div>
+        <p class="modal-copy">Name your state, choose its colours, then paint territory onto the map. New nations can recruit, declare war and be annexed like any other.</p>
+        <label class="field-label" for="new-nation-name">NATION NAME</label>
+        <input id="new-nation-name" class="text-input" maxlength="30" placeholder="e.g. Novaria" autocomplete="off" />
+        <div class="field-label">NATIONAL COLOUR</div>
+        <div id="color-swatches" class="swatches"></div>
+        <div class="modal-foot spread">
+          <button class="btn" data-action="random-nation-name">Random name</button>
+          <button class="btn gold" data-action="create-nation">Proclaim nation</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="end-modal" class="modal hidden">
+      <div class="modal-panel end-panel">
+        <div class="end-seal" id="end-seal">✦</div>
+        <div class="eyebrow" id="end-kicker">CAMPAIGN COMPLETE</div>
+        <h2 id="end-title">WORLD DOMINION</h2>
+        <p id="end-copy">The map is yours.</p>
+        <div class="end-stats" id="end-stats"></div>
+        <div class="modal-foot center">
+          <button class="btn" data-action="end-observe">Continue observing</button>
+          <button class="btn gold" data-action="reload">New world</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
