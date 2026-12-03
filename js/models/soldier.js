@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MAT, G, group, mesh, box, cyl, sphere, capsule, shadow, makeMuzzle } from './materials.js';
+import { MAT, G, group, mesh, box, cyl, sphere, capsule, shadow, makeMuzzle, addSurfaceDetail } from './materials.js';
 
 const matCache = new Map();
 function teamMats(team) {
@@ -22,6 +22,10 @@ function teamMats(team) {
     goggle: new THREE.MeshStandardMaterial({ color: 0x0b1112, roughness: 0.2, metalness: 0.6 }),
     accent: team === 'enemy' ? MAT.redBright : new THREE.MeshStandardMaterial({ color: 0x6d8fb0, roughness: 0.7 })
   };
+  addSurfaceDetail(m.uniform, 7, 0.4, 0.55);
+  addSurfaceDetail(m.vest, 8, 0.5, 0.7);
+  addSurfaceDetail(m.pack, 9, 0.45, 0.5);
+  addSurfaceDetail(m.helmet, 5, 0.2, 0.9);
   matCache.set(key, m);
   return m;
 }

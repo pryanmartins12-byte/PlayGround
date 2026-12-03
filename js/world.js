@@ -1,12 +1,14 @@
 import * as THREE from 'three';
-import { MAT, box, cyl, mesh, group, shadow, decal } from './models/materials.js';
+import { MAT, box, cyl, mesh, group, shadow, decal, makeNormalTexture, makeRoughnessTexture, makeDetailTexture } from './models/materials.js';
 import * as P from './models/props.js';
+
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
 function groundTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 1024;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#b99a67';
+  ctx.fillStyle = '#c4a878';
   ctx.fillRect(0, 0, 1024, 1024);
   for (let i = 0; i < 9000; i++) {
     const x = Math.random() * 1024, y = Math.random() * 1024;
@@ -19,8 +21,17 @@ function groundTexture() {
     ctx.beginPath();
     const x = Math.random() * 1024, y = Math.random() * 1024;
     ctx.arc(x, y, 18 + Math.random() * 80, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(${120 + Math.random() * 30},${98 + Math.random() * 24},${62 + Math.random() * 20},.09)`;
+    ctx.fillStyle = `rgba(${112 + Math.random() * 36},${92 + Math.random() * 26},${58 + Math.random() * 22},.15)`;
     ctx.fill();
+  }
+  // broad tonal variation so the plain does not read as a single flat colour
+  for (let i = 0; i < 14; i++) {
+    const x = Math.random() * 1024, y = Math.random() * 1024;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, 120 + Math.random() * 180);
+    g.addColorStop(0, `rgba(${Math.random() > 0.5 ? '210,188,146' : '132,108,72'},.10)`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 1024, 1024);
   }
   // tire tracks
   ctx.strokeStyle = 'rgba(86,70,44,.18)';
@@ -75,19 +86,107 @@ function asphaltTexture() {
 
 function cloudTexture() {
   const c = document.createElement('canvas');
-  c.width = 256; c.height = 128;
+  c.width = 512; c.height = 256;
   const ctx = c.getContext('2d');
-  for (let i = 0; i < 30; i++) {
-    const x = 30 + Math.random() * 196;
-    const y = 45 + Math.random() * 40;
-    const r = 18 + Math.random() * 34;
+  for (let i = 0; i < 70; i++) {
+    const x = 40 + Math.random() * 432;
+    const y = 70 + Math.random() * 110;
+    const r = 16 + Math.random() * 46;
     const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, 'rgba(255,248,228,.22)');
-    g.addColorStop(1, 'rgba(255,248,228,0)');
+    g.addColorStop(0, 'rgba(255,248,230,.20)');
+    g.addColorStop(0.55, 'rgba(255,244,222,.09)');
+    g.addColorStop(1, 'rgba(255,244,222,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+  // soft flat bases so the clouds read as distant cumulus
+  for (let i = 0; i < 18; i++) {
+    const x = Math.random() * 512, y = 150 + Math.random() * 70;
+    const r = 26 + Math.random() * 54;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, 'rgba(206,196,182,.10)');
+    g.addColorStop(1, 'rgba(206,196,182,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.32, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+function cloudShadowTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const ctx = c.getContext('2d');
+  for (let i = 0; i < 46; i++) {
+    const x = 24 + Math.random() * 208;
+    const y = 24 + Math.random() * 208;
+    const r = 20 + Math.random() * 58;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, 'rgba(0,0,0,.26)');
+    g.addColorStop(0.6, 'rgba(0,0,0,.10)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
   }
   const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+function rockTexture() {  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#a98b62';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 34; i++) {
+    const y = Math.random() * 256;
+    const h = 2 + Math.random() * 10;
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(120,94,62,.22)' : 'rgba(214,190,152,.18)';
+    ctx.fillRect(0, y, 256, h);
+  }
+  for (let i = 0; i < 5000; i++) {
+    const x = Math.random() * 256, y = Math.random() * 256;
+    const s = Math.random() * 2.2 + 0.4;
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(88,68,44,.18)' : 'rgba(226,205,170,.16)';
+    ctx.fillRect(x, y, s, s);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(7, 3.2);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+function skyEnvironmentTexture(sunDir) {  const c = document.createElement('canvas');
+  c.width = 1024; c.height = 512;
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, 512);
+  g.addColorStop(0.00, '#224d79');
+  g.addColorStop(0.22, '#487c9f');
+  g.addColorStop(0.40, '#9fb7bd');
+  g.addColorStop(0.485, '#e3cda6');
+  g.addColorStop(0.53, '#d5b488');
+  g.addColorStop(0.72, '#9d7d55');
+  g.addColorStop(1.00, '#5c4a34');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 1024, 512);
+  // sun burst in the correct equirectangular location
+  const theta = Math.atan2(sunDir.z, sunDir.x);
+  const sx = ((theta / (Math.PI * 2)) + 0.5) * 1024;
+  const sy = (0.5 - Math.asin(Math.max(-1, Math.min(1, sunDir.y))) / Math.PI) * 512;
+  const rg = ctx.createRadialGradient(sx, sy, 0, sx, sy, 250);
+  rg.addColorStop(0, 'rgba(255,252,235,1)');
+  rg.addColorStop(0.045, 'rgba(255,232,180,.92)');
+  rg.addColorStop(0.15, 'rgba(255,190,110,.35)');
+  rg.addColorStop(0.5, 'rgba(255,170,90,.10)');
+  rg.addColorStop(1, 'rgba(255,160,80,0)');
+  ctx.fillStyle = rg;
+  ctx.fillRect(0, 0, 1024, 512);
+  const t = new THREE.CanvasTexture(c);
+  t.mapping = THREE.EquirectangularReflectionMapping;
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
@@ -100,33 +199,52 @@ export function buildWorld(scene, game) {
   const smokeVents = [];
 
   // ---------- sky ----------
-  const skyGeo = new THREE.SphereGeometry(480, 32, 16);
+  const sunDir = new THREE.Vector3(0.42, 0.46, 0.78).normalize();
+  const skyGeo = new THREE.SphereGeometry(520, 48, 24);
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
-      top: { value: new THREE.Color(0x3b638c) },
-      mid: { value: new THREE.Color(0xb7a986) },
-      bottom: { value: new THREE.Color(0xe3c69a) },
-      sunDir: { value: new THREE.Vector3(0.34, 0.52, 0.78).normalize() }
+      top: { value: new THREE.Color(0x1f4f86) },
+      mid: { value: new THREE.Color(0x93b0bd) },
+      bottom: { value: new THREE.Color(0xecd0a4) },
+      sunDir: { value: sunDir.clone() },
+      sunColor: { value: new THREE.Color(0xffe0b0) }
     },
     vertexShader: `varying vec3 vWorld; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vWorld = w.xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-    fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 bottom; uniform vec3 sunDir; varying vec3 vWorld;
+    fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 bottom; uniform vec3 sunDir; uniform vec3 sunColor; varying vec3 vWorld;
+      float hash21(vec2 p){ p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
       void main(){
         vec3 d = normalize(vWorld);
-        float h = clamp(d.y, 0.0, 1.0);
-        vec3 col = mix(bottom, mid, smoothstep(0.0, 0.22, h));
-        col = mix(col, top, smoothstep(0.18, 0.8, h));
-        float sun = pow(max(dot(d, sunDir), 0.0), 900.0);
-        col += vec3(1.0, 0.86, 0.58) * sun * 2.2;
-        float halo = pow(max(dot(d, sunDir), 0.0), 8.0);
-        col += vec3(1.0, 0.72, 0.36) * halo * 0.18;
+        float up = clamp(d.y, 0.0, 1.0);
+        vec3 col = mix(bottom, mid, smoothstep(-0.01, 0.18, up));
+        col = mix(col, top, smoothstep(0.12, 0.82, up));
+        float cosT = max(dot(d, sunDir), 0.0);
+        // Mie forward scatter + tight halo
+        col += sunColor * pow(cosT, 6.0) * 0.10;
+        col += sunColor * pow(cosT, 42.0) * 0.32;
+        col += sunColor * pow(cosT, 300.0) * 1.2;
+        // solar disc
+        float disc = smoothstep(0.99955, 0.99982, cosT);
+        col += sunColor * disc * 7.0;
+        // dusty haze sitting on the horizon / below it
+        col = mix(col, bottom * 0.94, smoothstep(0.03, -0.14, d.y));
+        float n = hash21(gl_FragCoord.xy) - 0.5;
+        col += n * 0.0035;
         gl_FragColor = vec4(col, 1.0);
       }`
   });
   const sky = new THREE.Mesh(skyGeo, skyMat);
   sky.frustumCulled = false;
   scene.add(sky);
+
+  // image based lighting generated from the same sky palette
+  const envSource = skyEnvironmentTexture(sunDir);
+  const pmrem = new THREE.PMREMGenerator(game.renderer);
+  const envRT = pmrem.fromEquirectangular(envSource);
+  scene.environment = envRT.texture;
+  envSource.dispose();
+  pmrem.dispose();
 
   const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({
     map: (() => {
@@ -140,46 +258,80 @@ export function buildWorld(scene, game) {
     })(),
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
   }));
-  sunSprite.position.set(180, 235, 300);
-  sunSprite.scale.setScalar(95);
+  sunSprite.position.copy(sunDir).multiplyScalar(430);
+  sunSprite.scale.setScalar(105);
   scene.add(sunSprite);
 
   const cloudTex = cloudTexture();
-  for (let i = 0; i < 16; i++) {
-    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTex, transparent: true, depthWrite: false, opacity: 0.7 }));
+  for (let i = 0; i < 18; i++) {
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTex, transparent: true, depthWrite: false, opacity: 0.55 }));
     const a = Math.random() * Math.PI * 2;
-    const r = 180 + Math.random() * 220;
-    m.position.set(Math.cos(a) * r, 75 + Math.random() * 55, Math.sin(a) * r);
-    const s = 40 + Math.random() * 90;
-    m.scale.set(s, s * 0.4, 1);
+    const r = 190 + Math.random() * 240;
+    m.position.set(Math.cos(a) * r, 78 + Math.random() * 62, Math.sin(a) * r);
+    const s = 60 + Math.random() * 120;
+    m.scale.set(s, s * 0.42, 1);
     scene.add(m);
     clouds.push({ m, speed: 0.4 + Math.random() * 0.8, x: m.position.x });
   }
 
   // ---------- lights ----------
-  const hemi = new THREE.HemisphereLight(0xd6e2ea, 0x7a6444, 1.35);
+  const hemi = new THREE.HemisphereLight(0xcfe2f2, 0x8a6c44, 0.46);
   scene.add(hemi);
-  scene.add(new THREE.AmbientLight(0xffe8c0, 0.36));
-  const sun = new THREE.DirectionalLight(0xffe2b6, 2.85);
-  sun.position.set(75, 125, 95);
+  scene.add(new THREE.AmbientLight(0xffe6c0, 0.08));
+  const sun = new THREE.DirectionalLight(0xffd9a4, 3.7);
+  const sunBase = sunDir.clone().multiplyScalar(230);
+  sun.position.copy(sunBase);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.left = -70;
-  sun.shadow.camera.right = 70;
-  sun.shadow.camera.top = 70;
-  sun.shadow.camera.bottom = -70;
-  sun.shadow.camera.near = 20;
-  sun.shadow.camera.far = 280;
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.02;
+  sun.shadow.camera.left = -58;
+  sun.shadow.camera.right = 58;
+  sun.shadow.camera.top = 58;
+  sun.shadow.camera.bottom = -58;
+  sun.shadow.camera.near = 1;
+  sun.shadow.camera.far = 440;
+  sun.shadow.bias = -0.00025;
+  sun.shadow.normalBias = 0.03;
+  sun.shadow.radius = 2.5;
   scene.add(sun);
   scene.add(sun.target);
-  const fill = new THREE.DirectionalLight(0x8aa3c0, 0.6);
+  const fill = new THREE.DirectionalLight(0x8aa6c8, 0.38);
   fill.position.set(-80, 50, -80);
   scene.add(fill);
 
+  // keep the shadow frustum tight around the action
+  function followSun(focus) {
+    const cam = sun.shadow.camera;
+    const texel = (cam.right - cam.left) / sun.shadow.mapSize.x;
+    const fx = Math.round(focus.x / texel) * texel;
+    const fz = Math.round(focus.z / texel) * texel;
+    sun.target.position.set(fx, 0, fz);
+    sun.position.set(fx, 0, fz).add(sunBase);
+    sun.target.updateMatrixWorld();
+    sun.updateMatrixWorld();
+  }
+
   // ---------- ground ----------
-  const groundMat = new THREE.MeshStandardMaterial({ map: groundTexture(), color: 0xd0b27e, roughness: 0.98, metalness: 0.0 });
+  const groundNormal = makeNormalTexture(256, 1.1, 41, 0.06);
+  groundNormal.repeat.set(170, 170);
+  groundNormal.anisotropy = 8;
+  const groundRough = makeRoughnessTexture(256, 43, 0.72, 0.99);
+  groundRough.repeat.set(27, 27);
+  const groundDetail = makeDetailTexture(512, 9);
+  const groundMat = new THREE.MeshStandardMaterial({
+    map: groundTexture(), color: 0xf7e6c8, roughness: 0.99, metalness: 0.0,
+    normalMap: groundNormal, normalScale: new THREE.Vector2(0.5, 0.5),
+    roughnessMap: groundRough, envMapIntensity: 0.45
+  });
+  groundMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uGroundDetail = { value: groundDetail };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', 'uniform sampler2D uGroundDetail;\nvoid main() {')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        vec3 detailTex = texture2D(uGroundDetail, vMapUv * 42.0).rgb;
+        float detailGrey = dot(detailTex, vec3(0.299, 0.587, 0.114));
+        diffuseColor.rgb *= 0.9 + (detailGrey - 0.7) * 0.75;`);
+  };
+  groundMat.customProgramCacheKey = () => 'ground-detail-v1';
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
@@ -188,7 +340,12 @@ export function buildWorld(scene, game) {
   hittables.push(ground);
 
   // road
-  const road = new THREE.Mesh(new THREE.PlaneGeometry(10, 260), new THREE.MeshStandardMaterial({ map: asphaltTexture(), color: 0x8d8878, roughness: 0.95 }));
+  const roadNormal = makeNormalTexture(256, 1.1, 51, 0);
+  roadNormal.repeat.set(2, 18);
+  const road = new THREE.Mesh(new THREE.PlaneGeometry(10, 260), new THREE.MeshStandardMaterial({
+    map: asphaltTexture(), color: 0x8d8878, roughness: 0.9,
+    normalMap: roadNormal, normalScale: new THREE.Vector2(0.4, 0.4), envMapIntensity: 0.5
+  }));
   road.rotation.x = -Math.PI / 2;
   road.rotation.z = 0.03;
   road.position.set(-26, 0.025, -42);
@@ -196,7 +353,12 @@ export function buildWorld(scene, game) {
   scene.add(road);
 
   // base pad
-  const padMat = new THREE.MeshStandardMaterial({ color: 0xa08c68, roughness: 0.95, metalness: 0.03 });
+  const padNormal = makeNormalTexture(256, 1.0, 57, 0);
+  padNormal.repeat.set(16, 14);
+  const padMat = new THREE.MeshStandardMaterial({
+    color: 0xa08c68, roughness: 0.96, metalness: 0.03,
+    normalMap: padNormal, normalScale: new THREE.Vector2(0.35, 0.35), envMapIntensity: 0.4
+  });
   const pad = new THREE.Mesh(new THREE.PlaneGeometry(26, 22), padMat);
   pad.rotation.x = -Math.PI / 2;
   pad.position.set(0, 0.018, 3);
@@ -204,40 +366,94 @@ export function buildWorld(scene, game) {
   scene.add(pad);
 
   // mountains / distant dunes
-  const ridgeMat = new THREE.MeshStandardMaterial({ color: 0x9c805a, roughness: 1, metalness: 0, flatShading: true });
-  const ridgeMat2 = new THREE.MeshStandardMaterial({ color: 0x7f6748, roughness: 1, metalness: 0, flatShading: true });
-  for (let i = 0; i < 30; i++) {
-    const a = (i / 30) * Math.PI * 2 + Math.random() * 0.18;
-    const r = 235 + Math.random() * 110;
-    const h = 24 + Math.random() * 62;
-    const top = h > 60 ? 1 + Math.random() * 5 : 8 + Math.random() * 16;
-    const bottom = 28 + Math.random() * 46;
-    const seg = 6 + Math.floor(Math.random() * 5);
-    const geo = new THREE.CylinderGeometry(top, bottom, h, seg, 2, false);
+  const rockTex = rockTexture();
+  const rockNormal = makeNormalTexture(256, 0.9, 77, 0);
+  rockNormal.repeat.set(4, 4);
+  const ridgeMat = new THREE.MeshStandardMaterial({
+    map: rockTex, color: 0xb09468, roughness: 1, metalness: 0,
+    normalMap: rockNormal, normalScale: new THREE.Vector2(0.55, 0.55), envMapIntensity: 0.18
+  });
+  const ridgeMat2 = new THREE.MeshStandardMaterial({
+    map: rockTex, color: 0x8f7653, roughness: 1, metalness: 0,
+    normalMap: rockNormal, normalScale: new THREE.Vector2(0.55, 0.55), envMapIntensity: 0.18
+  });
+  // mesa materials bake a vertical sun/shade gradient into vertex colours
+  const mesaMat = new THREE.MeshStandardMaterial({
+    map: rockTex, color: 0xa88a61, vertexColors: true, roughness: 1, metalness: 0, flatShading: true,
+    normalMap: rockNormal, normalScale: new THREE.Vector2(0.85, 0.85), envMapIntensity: 0.14
+  });
+  const mesaMat2 = new THREE.MeshStandardMaterial({
+    map: rockTex, color: 0x947a55, vertexColors: true, roughness: 1, metalness: 0, flatShading: true,
+    normalMap: rockNormal, normalScale: new THREE.Vector2(0.85, 0.85), envMapIntensity: 0.14
+  });
+  function makeMesa(bottom, h, seg) {
+    const top = bottom * (0.24 + Math.random() * 0.44);
+    const geo = new THREE.CylinderGeometry(top, bottom, h, seg, 5, false);
     const pos = geo.attributes.position;
+    const colors = new Float32Array(pos.count * 3);
+    const wobble = [];
+    for (let s = 0; s <= seg; s++) wobble.push((Math.random() - 0.5) * 0.22);
     for (let v = 0; v < pos.count; v++) {
       const y = pos.getY(v);
-      const k = 0.08 + (1 - Math.min(1, Math.abs(y) / (h / 2))) * 0.12;
-      pos.setX(v, pos.getX(v) * (1 + (Math.random() - 0.5) * k));
-      pos.setZ(v, pos.getZ(v) * (1 + (Math.random() - 0.5) * k));
-      if (y > h * 0.35) pos.setY(v, y + (Math.random() - 0.5) * h * 0.06);
+      const x = pos.getX(v), z = pos.getZ(v);
+      const ang = Math.atan2(z, x);
+      const ai = ((ang + Math.PI) / (Math.PI * 2)) * seg;
+      const wob = wobble[Math.round(ai) % wobble.length] || 0;
+      const frac = clamp01((y + h / 2) / h);
+      // strata: ledges bite in at a few heights, giving the butte a layered profile
+      const strata = Math.sin(frac * Math.PI * 7.0) * 0.045 + Math.sin(frac * Math.PI * 17.0 + ang * 2.0) * 0.018;
+      const gully = Math.sin(ang * 3.0 + frac * 1.6) * 0.06 * (1 - frac);
+      const widen = 1 + (1 - frac) * 0.16 + wob * 0.55 + strata + gully;
+      pos.setX(v, x * widen);
+      pos.setZ(v, z * widen);
+      if (frac > 0.55) pos.setY(v, y + Math.sin(ang * 4.0 + frac * 10.0) * h * 0.018);
+      // sedimentary banding + erosion darkening toward the base
+      const band = 0.5 + 0.5 * Math.sin(frac * Math.PI * 9.0 + wob * 9.0);
+      const shade = (0.56 + frac * 0.32) * (0.93 + Math.random() * 0.14) * (0.93 + band * 0.1);
+      colors[v * 3] = shade * 1.02;
+      colors[v * 3 + 1] = shade * 0.99;
+      colors[v * 3 + 2] = shade * 0.92;
     }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
-    const mesa = new THREE.Mesh(geo, i % 3 ? ridgeMat : ridgeMat2);
-    mesa.position.set(Math.cos(a) * r, h / 2 - 8, Math.sin(a) * r);
+    return geo;
+  }
+  for (let i = 0; i < 28; i++) {
+    const a = (i / 28) * Math.PI * 2 + Math.random() * 0.18;
+    const r = 300 + Math.random() * 100;
+    const h = 24 + Math.random() * 62;
+    const bottom = 28 + Math.random() * 42;
+    const seg = 9 + Math.floor(Math.random() * 5);
+    const mesa = new THREE.Mesh(makeMesa(bottom, h, seg), i % 3 ? mesaMat : mesaMat2);
+    mesa.position.set(Math.cos(a) * r, h / 2 - 10, Math.sin(a) * r);
     mesa.rotation.y = Math.random() * Math.PI;
     mesa.scale.z = 0.55 + Math.random() * 0.9;
     scene.add(mesa);
   }
-  // nearby dunes (visual only)
-  for (let i = 0; i < 22; i++) {
-    const a = Math.random() * Math.PI * 2;
-    const r = 120 + Math.random() * 110;
-    const dune = new THREE.Mesh(new THREE.SphereGeometry(18 + Math.random() * 28, 12, 6), ridgeMat);
-    dune.scale.set(1.6, 0.18 + Math.random() * 0.1, 0.8);
-    dune.position.set(Math.cos(a) * r, -1.5, Math.sin(a) * r);
-    dune.rotation.y = Math.random() * Math.PI;
-    scene.add(dune);
+  // low eroded ridges break up the mid-distance plain
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2 + Math.random() * 0.4;
+    const r = 150 + Math.random() * 90;
+    const h = 3.5 + Math.random() * 5.5;
+    const bottom = 26 + Math.random() * 28;
+    const ridge = new THREE.Mesh(makeMesa(bottom, h, 10), mesaMat2);
+    ridge.position.set(Math.cos(a) * r, h / 2 - 2.5, Math.sin(a) * r);
+    ridge.rotation.y = Math.random() * Math.PI;
+    ridge.scale.set(1.25, 1, 0.55 + Math.random() * 0.6);
+    scene.add(ridge);
+  }
+  // far haze ridges close off the horizon
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2 + Math.random() * 0.1;
+    const r = 380 + Math.random() * 80;
+    const bottom = 46 + Math.random() * 64;
+    const h = 34 + Math.random() * 78;
+    const far = new THREE.Mesh(makeMesa(bottom, h, 7), mesaMat2);
+    far.position.set(Math.cos(a) * r, h / 2 - 17, Math.sin(a) * r);
+    far.rotation.y = Math.random() * Math.PI;
+    far.scale.z = 0.5 + Math.random() * 0.9;
+    far.material = mesaMat2;
+    scene.add(far);
   }
 
   // ---------- registration ----------
@@ -364,6 +580,44 @@ export function buildWorld(scene, game) {
     const rock = P.createRock(s); rock.position.set(x, 0, z); rock.rotation.y = Math.random() * 3; addProp(rock, { name: 'rock', solid: true });
   }
 
+  // instanced gravel gives the ground real parallax up close
+  const pebbleCount = 900;
+  const pebbleGeo = new THREE.DodecahedronGeometry(1, 0);
+  const pebbleMat = new THREE.MeshStandardMaterial({ color: 0x6f5b3f, roughness: 1, metalness: 0.0, flatShading: true });
+  const pebbles = new THREE.InstancedMesh(pebbleGeo, pebbleMat, pebbleCount);
+  pebbles.receiveShadow = true;
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < pebbleCount; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const r = 5 + Math.random() * 165;
+    const s = 0.018 + Math.random() * 0.085;
+    dummy.position.set(Math.cos(a) * r, s * 0.35, Math.sin(a) * r);
+    dummy.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+    dummy.scale.set(s, s * (0.4 + Math.random() * 0.5), s * (0.7 + Math.random() * 0.7));
+    dummy.updateMatrix();
+    pebbles.setMatrixAt(i, dummy.matrix);
+  }
+  pebbles.instanceMatrix.needsUpdate = true;
+  scene.add(pebbles);
+
+  // drifting cloud shadows break up the flat desert lighting
+  const cloudShadows = [];
+  const csTex = cloudShadowTexture();
+  for (let i = 0; i < 9; i++) {
+    const size = 90 + Math.random() * 130;
+    const mat = new THREE.MeshBasicMaterial({
+      map: csTex, color: 0x2b2417, transparent: true, opacity: 0.07,
+      depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1
+    });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size * (0.55 + Math.random() * 0.5)), mat);
+    m.rotation.x = -Math.PI / 2;
+    m.rotation.z = Math.random() * Math.PI;
+    m.position.set((Math.random() - 0.5) * 380, 0.01 + i * 0.0004, (Math.random() - 0.5) * 380);
+    m.renderOrder = 0;
+    scene.add(m);
+    cloudShadows.push({ m, vx: 0.7 + Math.random() * 1.2, vz: 0.15 + Math.random() * 0.45 });
+  }
+
   // dust motes
   const dustCount = 550;
   const dustGeo = new THREE.BufferGeometry();
@@ -398,9 +652,15 @@ export function buildWorld(scene, game) {
       v.s.position.y = v.baseY + Math.sin(t * 0.25 + v.phase) * 2;
       v.s.material.opacity = 0.36 + Math.sin(t * 0.3 + v.phase) * 0.1;
     }
+    for (const cs of cloudShadows) {
+      cs.m.position.x += cs.vx * dt;
+      cs.m.position.z += cs.vz * dt;
+      if (cs.m.position.x > 240) cs.m.position.x = -240;
+      if (cs.m.position.z > 240) cs.m.position.z = -240;
+    }
     dust.position.x = Math.sin(t * 0.02) * 8;
     dust.position.z = Math.cos(t * 0.015) * 5;
   }
 
-  return { hittables, props, ground, update, sun, sky, camp, dust };
+  return { hittables, props, ground, update, sun, sky, camp, dust, followSun };
 }
