@@ -39,8 +39,43 @@ export class SoundEngine {
     comp.attack.value = 0.003;
     comp.release.value = 0.28;
     this.master.connect(comp).connect(this.ctx.destination);
+    this.reverbIn = this.ctx.createGain();
+    this.reverbIn.gain.value = 0.6;
+    this.reverb = this.ctx.createConvolver();
+    this.reverb.buffer = this.makeImpulse(2.8, 2.6);
+    this.reverbReturn = this.ctx.createGain();
+    this.reverbReturn.gain.value = 0.34;
+    this.reverbIn.connect(this.reverb).connect(this.reverbReturn).connect(this.master);
     this.noise = this.makeNoise(2.4);
     this.ambient();
+  }
+
+  makeImpulse(seconds = 2.8, decay = 2.6) {
+    const rate = this.ctx.sampleRate;
+    const len = Math.floor(rate * seconds);
+    const buffer = this.ctx.createBuffer(2, len, rate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = buffer.getChannelData(ch);
+      for (let i = 0; i < len; i++) {
+        const t = i / len;
+        const env = Math.pow(Math.max(0, 1 - t), decay);
+        d[i] = (Math.random() * 2 - 1) * env * 0.34;
+      }
+      // sparse slap-back reflections off the valley walls
+      for (let i = 0; i < rate * 0.18; i++) {
+        if (Math.random() < 0.0012) {
+          d[i] += (Math.random() * 2 - 1) * 0.75 * Math.pow(1 - i / (rate * 0.18), 2);
+        }
+      }
+    }
+    return buffer;
+  }
+
+  sendReverb(node, amount = 0.25) {
+    if (!this.reverbIn) return;
+    const g = this.ctx.createGain();
+    g.gain.value = amount;
+    node.connect(g).connect(this.reverbIn);
   }
 
   setEnabled(on) {
@@ -101,6 +136,7 @@ export class SoundEngine {
     const t = this.ctx.currentTime;
     const out = this.panner(pan);
     out.connect(this.master);
+    this.sendReverb(out, kind === 'tank' ? 0.6 : kind === 'sniper' ? 0.42 : 0.16);
     const level = kind === 'tank' ? 1.3 : kind === 'sniper' ? 1.1 : kind === 'mg' ? 0.55 : 0.68;
 
     // high crack
@@ -152,6 +188,7 @@ export class SoundEngine {
     const t = this.ctx.currentTime;
     const out = this.panner(pan);
     out.connect(this.master);
+    this.sendReverb(out, 0.65);
 
     const n = this.noiseSource();
     const lp = this.ctx.createBiquadFilter();
@@ -206,16 +243,33 @@ export class SoundEngine {
     const out = this.panner(pan); out.connect(this.master);
     const n = this.noiseSource();
     const f = this.ctx.createBiquadFilter();
-    f.type = kind === 'metal' ? 'bandpass' : 'lowpass';
-    f.frequency.value = kind === 'metal' ? 2600 : 700;
+    f.type = kind === 'metal' ? 'bandpass' : kind === 'flesh' ? 'lowpass' : 'lowpass';
+    f.frequency.value = kind === 'metal' ? 2600 : kind === 'flesh' ? 520 : 700;
     f.Q.value = kind === 'metal' ? 6 : 0.8;
-    const g = this.envGain(kind === 'metal' ? 0.2 : 0.12, 0.001, kind === 'metal' ? 0.18 : 0.09, t);
+    const g = this.envGain(kind === 'metal' ? 0.2 : kind === 'flesh' ? 0.16 : 0.12, 0.001, kind === 'metal' ? 0.18 : kind === 'flesh' ? 0.07 : 0.09, t);
     n.connect(f).connect(g).connect(out); n.start(t); n.stop(t + 0.3);
     if (kind === 'metal') {
       const o = this.ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = 1400 + Math.random() * 800;
       const og = this.envGain(0.08, 0.001, 0.14, t);
       o.connect(og).connect(out); o.start(t); o.stop(t + 0.2);
     }
+  }
+
+  whiz(pan = 0, amount = 1) {
+    if (!this.ctx || !this.enabled) return;
+    const t = this.ctx.currentTime;
+    const out = this.panner(pan); out.connect(this.master);
+    this.sendReverb(out, 0.12);
+    const o = this.ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(2600 + Math.random() * 900, t);
+    o.frequency.exponentialRampToValueAtTime(520 + Math.random() * 300, t + 0.11);
+    const g = this.envGain(0.055 * amount, 0.002, 0.1, t);
+    o.connect(g).connect(out); o.start(t); o.stop(t + 0.15);
+    const n = this.noiseSource();
+    const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 4200; bp.Q.value = 2;
+    const ng = this.envGain(0.045 * amount, 0.001, 0.05, t);
+    n.connect(bp).connect(ng).connect(out); n.start(t); n.stop(t + 0.1);
   }
 
   reload(pan = 0, kind = 'rifle') {

@@ -24,6 +24,33 @@ function radialTexture(size, stops, noise = false) {
   return t;
 }
 
+function bulletHoleTexture() {
+  const size = 64;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 30);
+  g.addColorStop(0, 'rgba(6,5,4,.95)');
+  g.addColorStop(0.25, 'rgba(14,11,8,.9)');
+  g.addColorStop(0.55, 'rgba(28,22,16,.5)');
+  g.addColorStop(1, 'rgba(40,32,22,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  ctx.strokeStyle = 'rgba(22,17,12,.55)';
+  ctx.lineWidth = 1.1;
+  for (let i = 0; i < 9; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const r = 7 + Math.random() * 20;
+    ctx.beginPath();
+    ctx.moveTo(32 + Math.cos(a) * 4, 32 + Math.sin(a) * 4);
+    ctx.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r);
+    ctx.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 export class Effects {
   constructor(scene, camera) {
     this.scene = scene;
@@ -34,6 +61,8 @@ export class Effects {
     this.lights = [];
     this.debris = [];
     this.scorches = [];
+    this.decals = [];
+    this.casings = [];
     this.tracersPool = [];
     this.tex = {
       glow: radialTexture(128, [[0, 'rgba(255,255,240,1)'], [0.25, 'rgba(255,210,130,.95)'], [0.6, 'rgba(255,110,30,.35)'], [1, 'rgba(255,60,0,0)']]),
@@ -43,6 +72,14 @@ export class Effects {
       fire: radialTexture(128, [[0, 'rgba(255,250,210,1)'], [0.25, 'rgba(255,190,60,.95)'], [0.55, 'rgba(255,90,10,.55)'], [1, 'rgba(120,20,0,0)']], true)
     };
     this.scorchTex = radialTexture(256, [[0, 'rgba(10,8,6,.9)'], [0.4, 'rgba(20,16,10,.65)'], [0.75, 'rgba(40,32,20,.2)'], [1, 'rgba(0,0,0,0)']], true);
+    this.holeTex = bulletHoleTexture();
+    this.decalGeo = new THREE.PlaneGeometry(1, 1);
+    this.decalMat = new THREE.MeshBasicMaterial({
+      map: this.holeTex, transparent: true, opacity: 0.92, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4
+    });
+    this.casingGeo = new THREE.CylinderGeometry(0.011, 0.014, 0.055, 6);
+    this.casingMat = new THREE.MeshStandardMaterial({ color: 0xc7a04a, metalness: 0.95, roughness: 0.3, envMapIntensity: 1.4 });
     this.temp = new THREE.Vector3();
   }
 
@@ -107,6 +144,66 @@ export class Effects {
 
   smoke(pos, scale = 0.6, life = 1.4, color = 0x6b6250, vel = null, opacity = 0.6) {
     return this.sprite(pos.clone(), scale, this.tex.smoke, color, THREE.NormalBlending, life, vel, -0.3, 2.0, true, opacity);
+  }
+
+  // small lingering puff that sells the muzzle blast
+  muzzleSmoke(pos, dir, size = 1) {
+    const p = pos.clone();
+    const v = dir.clone().multiplyScalar(1.2 + Math.random() * 1.4);
+    v.y += 0.35 + Math.random() * 0.4;
+    this.sprite(p, 0.3 * size, this.tex.smoke, 0x9b9484, THREE.NormalBlending, 0.55 + Math.random() * 0.35, v, 0.4, 2.4, true, 0.18);
+  }
+
+  // bright, short lived blood mist on personnel hits
+  flesh(pos, dir) {
+    const p = pos.clone();
+    for (let i = 0; i < 5; i++) {
+      const v = dir.clone().multiplyScalar(0.6 + Math.random() * 1.2);
+      v.x += (Math.random() - 0.5) * 1.4;
+      v.y += 0.2 + Math.random() * 0.8;
+      v.z += (Math.random() - 0.5) * 1.4;
+      this.sprite(p.clone(), 0.16 + Math.random() * 0.2, this.tex.smoke, 0x5e120c, THREE.NormalBlending, 0.28 + Math.random() * 0.25, v, -3, 1.8, true, 0.5);
+    }
+    this.sprite(p.clone(), 0.22, this.tex.dust, 0x6d1a12, THREE.NormalBlending, 0.22, null, 0, 2.2, true, 0.45);
+  }
+
+  decal(pos, normal, scale = 0.22) {
+    if (!normal) return;
+    const m = new THREE.Mesh(this.decalGeo, this.decalMat);
+    m.position.copy(pos).addScaledVector(normal, 0.012);
+    m.lookAt(m.position.clone().add(normal));
+    m.rotateZ(Math.random() * Math.PI * 2);
+    const s = scale * (0.75 + Math.random() * 0.6);
+    m.scale.set(s, s, s);
+    m.renderOrder = 2;
+    this.scene.add(m);
+    this.decals.push({ obj: m, life: 26 + Math.random() * 10 });
+    while (this.decals.length > 120) {
+      const old = this.decals.shift();
+      this.scene.remove(old.obj);
+    }
+  }
+
+  casing(pos, dir, right) {
+    const m = new THREE.Mesh(this.casingGeo, this.casingMat);
+    m.position.copy(pos);
+    m.castShadow = true;
+    this.scene.add(m);
+    const v = right.clone().multiplyScalar(1.6 + Math.random() * 1.4);
+    v.y += 1.2 + Math.random() * 1.2;
+    v.addScaledVector(dir, -0.4);
+    this.casings.push({
+      obj: m, vel: v, life: 3.2 + Math.random() * 1.5,
+      rot: new THREE.Vector3((Math.random() - 0.5) * 22, (Math.random() - 0.5) * 16, (Math.random() - 0.5) * 22)
+    });
+    while (this.casings.length > 64) {
+      const old = this.casings.shift();
+      this.scene.remove(old.obj);
+    }
+  }
+
+  dustTrail(pos, vel, size = 0.6, life = 0.9) {
+    this.sprite(pos.clone(), size, this.tex.dust, 0xc7ab7c, THREE.NormalBlending, life, vel, -0.35, 2.6, true, 0.4);
   }
 
   explosion(pos, size = 1, opts = {}) {
@@ -246,6 +343,34 @@ export class Effects {
         d.vel.x *= 0.7; d.vel.z *= 0.7;
       }
     }
+    for (let i = this.decals.length - 1; i >= 0; i--) {
+      const d = this.decals[i];
+      d.life -= dt;
+      if (d.life <= 0) {
+        this.scene.remove(d.obj);
+        this.decals.splice(i, 1);
+      }
+    }
+    for (let i = this.casings.length - 1; i >= 0; i--) {
+      const c = this.casings[i];
+      c.life -= dt;
+      if (c.life <= 0) {
+        this.scene.remove(c.obj);
+        this.casings.splice(i, 1);
+        continue;
+      }
+      c.vel.y -= 18 * dt;
+      c.obj.position.addScaledVector(c.vel, dt);
+      c.obj.rotation.x += c.rot.x * dt;
+      c.obj.rotation.y += c.rot.y * dt;
+      c.obj.rotation.z += c.rot.z * dt;
+      if (c.obj.position.y < 0.03) {
+        c.obj.position.y = 0.03;
+        c.vel.y *= -0.32;
+        c.vel.x *= 0.62; c.vel.z *= 0.62;
+        c.rot.multiplyScalar(0.55);
+      }
+    }
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
       const s = this.shockwaves[i];
       s.life -= dt;
@@ -267,6 +392,9 @@ export class Effects {
     for (const l of this.lights) this.scene.remove(l.light);
     for (const d of this.debris) { this.scene.remove(d.obj); d.obj.geometry.dispose(); d.obj.material.dispose(); }
     for (const s of this.shockwaves) { this.scene.remove(s.obj); s.obj.geometry.dispose(); s.obj.material.dispose(); }
+    for (const d of this.decals) this.scene.remove(d.obj);
+    for (const c of this.casings) this.scene.remove(c.obj);
     this.particles = []; this.tracers = []; this.lights = []; this.debris = []; this.shockwaves = [];
+    this.decals = []; this.casings = [];
   }
 }

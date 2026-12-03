@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SoundEngine } from './audio.js';
 import { Effects } from './effects.js';
+import { PostFX } from './post.js';
 import { buildWorld } from './world.js';
 import { Soldier, Vehicle, Projectile } from './entities.js';
 import { createWeaponView } from './models/weapons.js';
@@ -17,8 +18,10 @@ const lerp = (a, b, t) => a + (b - a) * t;
 // renderer / scene
 // ------------------------------------------------------------------
 const canvas = $('scene');
+const coarsePointer = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+const pixelRatioCap = () => Math.min(window.devicePixelRatio || 1, coarsePointer ? 1.35 : 2);
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setPixelRatio(pixelRatioCap());
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -27,16 +30,17 @@ renderer.toneMappingExposure = 1.18;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xcdb38b, 95, 390);
+scene.fog = new THREE.Fog(0xdec7a0, 95, 560);
 const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 1000);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
 const audio = new SoundEngine();
 const effects = new Effects(scene, camera);
+const post = new PostFX(renderer, scene, camera);
 
 const game = {
-  scene, camera, renderer, audio, effects, audioPan,
+  scene, camera, renderer, audio, effects, post, audioPan,
   time: 0, timeScale: 1, slowmo: false,
   started: false, paused: false, armoryOpen: false, dead: false,
   soldiers: [], vehicles: [], ragdolls: [], projectiles: [], hittables: [],
@@ -70,6 +74,7 @@ const player = {
   bobPhase: 0,
   onGround: true,
   sprinting: false,
+  landDip: 0,
   recoilPitch: 0,
   recoilYaw: 0,
   spreadKick: 0,
@@ -266,13 +271,14 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(pixelRatioCap());
+  post.setSize();
 });
 
 // ------------------------------------------------------------------
 // mobile
 // ------------------------------------------------------------------
-const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+const isTouch = coarsePointer;
 if (isTouch) ui.mobile.classList.remove('hidden');
 function setupTouch() {
   const zone = $('stickZone');
@@ -334,6 +340,7 @@ function setupTouch() {
   bind('tJump', () => { if (player.inVehicle) return; if (player.flying) keys.add('Space'); else tryJump(); }, () => keys.delete('Space'));
   bind('tFly', () => toggleFly(), () => {});
   bind('tSpawn', () => toggleArmory(), () => {});
+  bind('tUse', () => interactVehicle(), () => {});
   bind('tReload', () => startReload(), () => {});
 }
 if (isTouch) setupTouch();
@@ -481,8 +488,8 @@ function startGame() {
   audio.setEnabled(audio.enabled);
   requestLock();
   camera.fov = 68; camera.updateProjectionMatrix();
-  toast('WEAPONS FREE — ENGAGE AT WILL');
-  setTimeout(() => toast('TAB OPENS THE ARMORY · E ENTERS VEHICLES'), 2600);
+  toast(isTouch ? 'WEAPONS FREE — TAP FIRE TO ENGAGE' : 'WEAPONS FREE — ENGAGE AT WILL');
+  setTimeout(() => toast(isTouch ? 'DRAG TO LOOK · TAP FIRE TO SHOOT' : 'TAB OPENS THE ARMORY · E ENTERS VEHICLES'), 2600);
   audio.radio('weapons free');
   game.lastDamage = -99;
 }
@@ -574,6 +581,8 @@ function tryPlayerFire(fromClick) {
     const end = hit ? hit.point.clone() : origin.clone().addScaledVector(dir, w.range);
     effects.tracer(muzzle, end, currentWeapon === 'sniper' ? 0xffe6b0 : 0xffd27a, 0.8, 1);
     effects.muzzle(muzzle, dir, currentWeapon === 'sniper' ? 1.3 : currentWeapon === 'saw' ? 0.9 : 0.7);
+    if (Math.random() < 0.45) effects.muzzleSmoke(muzzle, dir, currentWeapon === 'sniper' ? 1.1 : 0.8);
+    effects.casing(muzzle, dir, right);
     audio.shot(w.sound, 0, 1);
     if (hit) {
       const killed = handleProjectileHit(hit, w.damage, dir, null);
@@ -624,6 +633,13 @@ function getAimPoint() {
   return origin.clone().addScaledVector(dir, 260);
 }
 
+function surfaceNormal(hit) {
+  if (hit.face && hit.face.normal) {
+    return hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
+  }
+  return new THREE.Vector3(0, 1, 0);
+}
+
 function handleProjectileHit(hit, damage, dir, owner) {
   const ud = hit.object.userData;
   if (ud.soldier && ud.soldier.alive) {
@@ -633,12 +649,13 @@ function handleProjectileHit(hit, damage, dir, owner) {
   }
   if (ud.vehicle && !ud.vehicle.destroyed) {
     ud.vehicle.takeDamage(damage, hit.point, dir);
+    effects.decal(hit.point, surfaceNormal(hit), 0.24);
     showHitmarker(false);
     return false;
   }
   if (ud.ragdoll) {
     ud.ragdoll.launch(dir.clone().multiplyScalar(4).add(new THREE.Vector3(0, 3, 0)));
-    effects.impact(hit.point, dir.clone().negate(), 'metal');
+    effects.flesh(hit.point, dir.clone().negate());
     return false;
   }
   if (ud.prop) {
@@ -647,10 +664,12 @@ function handleProjectileHit(hit, damage, dir, owner) {
       return true;
     }
     effects.impact(hit.point, dir.clone().negate(), 'dirt');
+    effects.decal(hit.point, surfaceNormal(hit), 0.2);
     audio.impact(audioPan(hit.point), 'dirt');
     return false;
   }
   effects.impact(hit.point, dir.clone().negate(), 'dirt');
+  effects.decal(hit.point, surfaceNormal(hit), 0.22);
   return false;
 }
 
@@ -686,6 +705,7 @@ function explode(pos, radius, damage, opts = {}) {
   effects.explosion(pos, size, { scorch: opts.scorch !== false });
   const distCam = camera.position.distanceTo(pos);
   audio.explosion(size, audioPan(pos), clamp(1 - distCam / 260, 0.08, 1));
+  game.post?.flash(clamp(1 - distCam / 55, 0, 1) * (0.55 + size * 0.45));
   game.shake += clamp(0.7 - distCam / 90, 0, 0.7);
   if (distCam < 16) game.shake += 0.25;
   const dir = new THREE.Vector3();
@@ -913,7 +933,7 @@ function enterVehicle(v) {
   }
   audio.radio('crew mounted');
   audio.beep(740, 0.05, 0, 0.04);
-  toast(`CREWING ${v.name} — E TO EXIT`);
+  toast(`CREWING ${v.name} — ${isTouch ? 'TAP USE TO EXIT' : 'E TO EXIT'}`);
   ui.reticleHint.classList.remove('on');
 }
 
@@ -963,6 +983,25 @@ function updateVehicleDriving(dt, v) {
       const r = Math.hypot(v.group.position.x, v.group.position.z);
       if (r > 220) { v.group.position.x *= 220 / r; v.group.position.z *= 220 / r; v.speed *= 0.4; }
       for (const w of v.wheels) if (w.userData.front) w.rotation.y = steer * 0.42;
+      // weight transfer + body roll
+      const frac = Math.min(1, Math.abs(v.speed) / Math.max(1, v.maxSpeed));
+      v.group.rotation.z = lerp(v.group.rotation.z, -steer * frac * 0.05, Math.min(1, dt * 4));
+      v.group.rotation.x = lerp(v.group.rotation.x, -throttle * frac * 0.012, Math.min(1, dt * 4));
+      // dry-season dust kicked up behind the vehicle
+      v.dustAcc = (v.dustAcc ?? 0) - dt;
+      if (Math.abs(v.speed) > 2.4 && v.dustAcc <= 0) {
+        v.dustAcc = v.type === 'tank' ? 0.04 : 0.055;
+        const back = new THREE.Vector3(Math.sin(v.group.rotation.y), 0, Math.cos(v.group.rotation.y));
+        const base = v.group.position.clone().addScaledVector(back, (v.def.length || 3) * 0.42);
+        for (let i = 0; i < 2; i++) {
+          const p = base.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.8, 0.12, (Math.random() - 0.5) * 1.8));
+          const vel = back.clone().multiplyScalar(0.8 + Math.random() * 1.6);
+          vel.y += 0.4 + Math.random() * 0.7;
+          vel.x += (Math.random() - 0.5) * 0.8;
+          vel.z += (Math.random() - 0.5) * 0.8;
+          effects.dustTrail(p, vel, 0.45 + Math.abs(v.speed) * 0.035, 0.9 + Math.random() * 0.7);
+        }
+      }
     }
   } else if (v.kind === 'air') {
     const throttle = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
@@ -980,6 +1019,15 @@ function updateVehicleDriving(dt, v) {
     v.group.position.y = clamp(v.group.position.y, 2.5, 95);
     const r = Math.hypot(v.group.position.x, v.group.position.z);
     if (r > 230) { v.group.position.x *= 230 / r; v.group.position.z *= 230 / r; }
+    // rotor / jet downwash close to the deck
+    if (v.group.position.y < 26 && Math.random() < 0.55) {
+      const p = v.group.position.clone();
+      p.y = 0.08;
+      p.x += (Math.random() - 0.5) * 9;
+      p.z += (Math.random() - 0.5) * 9;
+      const out = new THREE.Vector3(p.x - v.group.position.x, 0.4, p.z - v.group.position.z).normalize().multiplyScalar(3 + Math.random() * 3);
+      effects.dustTrail(p, out, 0.8 + Math.random() * 0.9, 1.0 + Math.random() * 0.7);
+    }
   }
   const aim = getAimPoint();
   if (v.turret) v.aimAt(aim, dt, 3.0);
@@ -995,6 +1043,7 @@ function updatePlayer(dt) {
   player.spreadKick = Math.max(0, player.spreadKick - dt * 0.12);
   player.recoilPitch *= Math.max(0, 1 - dt * 7);
   player.recoilYaw *= Math.max(0, 1 - dt * 7);
+  player.landDip = lerp(player.landDip, 0, Math.min(1, dt * 9));
   player.aiming = aimDown && !player.flying;
 
   if (player.reloadTimer > 0) {
@@ -1049,8 +1098,15 @@ function updatePlayer(dt) {
       player.vel.y = 5.5; player.onGround = false; audio.thud(0, 0.25);
     }
     player.vel.y -= 18 * dt;
+    const fallSpeed = player.vel.y;
     player.pos.addScaledVector(player.vel, dt);
-    if (player.pos.y <= 0) { player.pos.y = 0; player.vel.y = 0; player.onGround = true; }
+    if (player.pos.y <= 0) {
+      if (!player.onGround && fallSpeed < -5) {
+        player.landDip = Math.min(0.3, -fallSpeed * 0.022);
+        audio.thud(0, 0.22);
+      }
+      player.pos.y = 0; player.vel.y = 0; player.onGround = true;
+    }
     if (player.sprinting) player.stamina = Math.max(0, player.stamina - dt * 9);
     else player.stamina = Math.min(100, player.stamina + dt * 7);
     const moving = Math.hypot(player.vel.x, player.vel.z);
@@ -1137,12 +1193,14 @@ function updateCamera(dt) {
     camera.lookAt(camera.position.clone().addScaledVector(dir, 60));
     targetFov = v.kind === 'air' ? 74 : 66;
   } else {
-    camera.position.set(player.pos.x, player.pos.y + player.eyeHeight + player.bob, player.pos.z);
-    camera.rotation.y = player.yaw + player.recoilYaw;
-    camera.rotation.x = player.pitch + player.recoilPitch;
-    camera.rotation.z = Math.sin(player.bobPhase * 0.5) * 0.003;
-    targetFov = player.scoped ? 22 : player.aiming ? WEAPONS[currentWeapon].adsFov : 68;
-    if (player.flying) targetFov = 74;
+    camera.position.set(player.pos.x, player.pos.y + player.eyeHeight + player.bob - player.landDip, player.pos.z);
+    const breath = Math.sin(game.time * 1.55) * (player.aiming ? 0.00055 : 0.0011);
+    const strafe = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+    const lean = -strafe * Math.min(1, Math.hypot(player.vel.x, player.vel.z) / 6) * 0.008;
+    camera.rotation.y = player.yaw + player.recoilYaw + Math.sin(game.time * 0.63) * 0.0006;
+    camera.rotation.x = player.pitch + player.recoilPitch + breath;
+    camera.rotation.z = Math.sin(player.bobPhase * 0.5) * 0.003 + lean;
+    targetFov = player.scoped ? 22 : player.aiming ? WEAPONS[currentWeapon].adsFov : player.flying ? 74 : player.sprinting ? 74 : 68;
   }
   if (game.shake > 0.001) {
     const s = game.shake;
@@ -1151,6 +1209,12 @@ function updateCamera(dt) {
     camera.position.z += (Math.random() - 0.5) * s * 0.9;
     camera.rotation.z += (Math.random() - 0.5) * s * 0.08;
     game.shake *= Math.max(0, 1 - dt * 7);
+  }
+  if (game.suppress > 0.01) {
+    const s = game.suppress;
+    camera.rotation.x += (Math.random() - 0.5) * 0.006 * s;
+    camera.rotation.y += (Math.random() - 0.5) * 0.005 * s;
+    camera.rotation.z += (Math.random() - 0.5) * 0.003 * s;
   }
   if (Math.abs(camera.fov - targetFov) > 0.05) {
     camera.fov = lerp(camera.fov, targetFov, Math.min(1, dt * 10));
@@ -1260,7 +1324,7 @@ function updateHUD() {
   if (!player.inVehicle && player.alive) {
     const v = findNearbyVehicle();
     if (v) {
-      ui.reticleHint.textContent = `E — ${v.kind === 'air' ? 'TAKE CONTROL' : v.kind === 'static' ? 'CREW WEAPON' : 'ENTER'} ${v.name}`;
+      ui.reticleHint.textContent = `${isTouch ? 'TAP USE' : 'E'} — ${v.kind === 'air' ? 'TAKE CONTROL' : v.kind === 'static' ? 'CREW WEAPON' : 'ENTER'} ${v.name}`;
       ui.reticleHint.classList.add('on');
     } else ui.reticleHint.classList.remove('on');
   } else ui.reticleHint.classList.remove('on');
@@ -1412,6 +1476,8 @@ function updateEngineLoops(dt) {
 function updateGame(dt, rawDt) {
   game.time += dt;
   world.update(dt, game.time);
+  world.followSun?.(player.pos);
+  game.suppress = Math.max(0, (game.suppress || 0) - dt * 2.4);
   effects.update(dt);
 
   for (let i = game.pending.length - 1; i >= 0; i--) {
@@ -1453,22 +1519,22 @@ function animate() {
     }
     effects.update(raw);
     updateCamera(raw);
-    renderer.render(scene, camera);
+    post.render(raw);
     return;
   }
   if (game.armoryOpen) {
     updateCamera(raw);
     updateHUD();
     effects.update(raw * 0.2);
-    renderer.render(scene, camera);
+    post.render(raw);
     return;
   }
   const dt = raw * game.timeScale;
   updateGame(dt, raw);
-  renderer.render(scene, camera);
+  post.render(raw);
 }
 
-const weaponLight = new THREE.PointLight(0xfff0d8, 4.0, 5.5, 2);
+const weaponLight = new THREE.PointLight(0xfff0d8, 3.2, 1.7, 2);
 weaponLight.position.set(0.35, 0.15, 0.1);
 camera.add(weaponLight);
 

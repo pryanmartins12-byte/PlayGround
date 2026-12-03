@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createSoldierModel, animateSoldier, createRagdoll } from './models/soldier.js';
-import { MAT } from './models/materials.js';
+import { MAT, blobShadow } from './models/materials.js';
 
 const V = new THREE.Vector3();
 const V2 = new THREE.Vector3();
@@ -38,10 +38,14 @@ export class Soldier {
     this.ragdoll = null;
     this.phase = Math.random() * 10;
     this.deadTime = 0;
+    this.flinch = 0;
+    this.suppressed = 0;
     this.hitMeshes = [];
     this.markParts();
     this.group.rotation.y = this.facing;
     this.group.updateMatrixWorld(true);
+    this.shadowBlob = blobShadow(1.15, 1.15, 0.26);
+    this.group.add(this.shadowBlob);
     game.scene.add(this.group);
     game.hittables.push(this.group);
     game.soldiers.push(this);
@@ -164,6 +168,8 @@ export class Soldier {
     const d = angleDiff(this.facing, this.group.rotation.y);
     this.group.rotation.y += d * Math.min(1, dt * 6);
     this.group.position.y = 0;
+    this.flinch = Math.max(0, this.flinch - dt * 3.2);
+    this.group.rotation.z = Math.sin(t * 42) * 0.045 * this.flinch;
     animateSoldier(this.model, t + this.phase, this.speed, this.aiming, dt);
   }
 
@@ -186,6 +192,19 @@ export class Soldier {
     const baseChance = this.role === 'sniper' ? 0.72 : this.role === 'commando' ? 0.55 : this.team === 'ally' ? 0.48 : 0.36;
     const chance = Math.max(0.12, baseChance * (1 - Math.max(0, dist - 20) / 140));
     const hit = Math.random() < chance;
+    // near-miss crack + suppression when rounds pass close to the player
+    if (!hit && this.team === 'enemy' && this.game.player?.alive) {
+      const pp = this.game.player.inVehicle ? this.game.player.inVehicle.group.position : this.game.player.pos;
+      const seg = end.clone().sub(origin);
+      const tSeg = Math.max(0, Math.min(1, pp.clone().sub(origin).dot(seg) / Math.max(0.001, seg.lengthSq())));
+      const closest = origin.clone().addScaledVector(seg, tSeg);
+      const missDist = closest.distanceTo(pp.clone().add(new THREE.Vector3(0, 1.4, 0)));
+      if (missDist < 3.2) {
+        const amount = 1 - missDist / 3.2;
+        this.game.audio?.whiz(this.game.audioPan(closest), amount);
+        this.game.suppress = Math.min(1, (this.game.suppress || 0) + amount * 0.55);
+      }
+    }
     if (hit) {
       if (target.kind === 'player') {
         this.game.damagePlayer(this.role === 'sniper' ? 34 : this.role === 'commando' ? 16 : 11, this);
@@ -199,7 +218,9 @@ export class Soldier {
     if (!this.alive) return false;
     const mult = part === 'head' ? 2.6 : part === 'limb' ? 0.75 : 1;
     this.health -= amount * mult;
-    this.game.effects.impact(point, dir, 'metal');
+    this.flinch = Math.min(1.6, this.flinch + (part === 'head' ? 1.4 : 0.8));
+    this.game.effects.flesh(point, dir.clone().negate());
+    this.game.audio.impact(this.game.audioPan(point), 'flesh');
     if (this.health <= 0) {
       this.die(impulse.clone().multiplyScalar(part === 'head' ? 2.2 : 1), point);
       return true;
@@ -279,6 +300,7 @@ export class Vehicle {
     this.phase = Math.random() * 10;
     this.speed = 0;
     this.steer = 0;
+    this.dustAcc = 0;
     this.playerDriven = false;
     this.autoTimer = 2 + Math.random() * 4;
     this.burnTimer = 0;
@@ -303,10 +325,19 @@ export class Vehicle {
     this.group.traverse(o => { if (o.isMesh) { o.userData.vehicle = this; o.castShadow = true; o.receiveShadow = true; } });
     game.scene.add(this.group);
     game.hittables.push(this.group);
+    this.shadowBlob = blobShadow((def.width || 2.4) * 1.05, (def.length || 4.5) * 0.92, this.kind === 'air' ? 0.2 : 0.34);
+    this.shadowBlob.position.set(pos.x, 0.018, pos.z);
+    game.scene.add(this.shadowBlob);
     this.engineLoop = null;
   }
 
   update(dt, t) {
+    if (this.shadowBlob) {
+      this.shadowBlob.position.x = this.group.position.x;
+      this.shadowBlob.position.z = this.group.position.z;
+      this.shadowBlob.visible = this.group.position.y < 2.2;
+      this.shadowBlob.material.opacity = this.destroyed ? 0.26 : this.kind === 'air' ? 0.18 : 0.34;
+    }
     if (this.destroyed) {
       this.updateBurning(dt, t);
       return;
@@ -331,6 +362,11 @@ export class Vehicle {
       for (const w of this.wheels) w.rotation.x += (this.speed / Math.max(0.2, this.def.wheelRadius || 0.5)) * dt;
       if (this.def.trackMats) for (const m of this.def.trackMats) m.map.offset.y -= this.speed * dt * 0.08;
       return;
+    }
+
+    if (this.kind === 'ground') {
+      this.group.rotation.z *= Math.max(0, 1 - dt * 2.4);
+      this.group.rotation.x *= Math.max(0, 1 - dt * 2.4);
     }
 
     if (this.kind === 'air') {
